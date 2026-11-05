@@ -272,6 +272,17 @@ function finish(currentState, settings, now) {
     accumSessions += 1;
   }
 
+  // Finishing a focus block (on time, in overtime or early) rolls straight
+  // into the break — the same policy as skip(). Without this the break
+  // phase is unreachable from the Finish path and "When a break ends" never
+  // applies.
+  if (st.phase === "focus" || st.phase === "overtime") {
+    const nextState = startBreak(Object.assign({}, st, {
+      focusMinutesSinceLongBreak: accumFocus,
+      sessionsSinceLongBreak: accumSessions}), s, t);
+    return { state: nextState, loggedSession: loggedSession };
+  }
+
   return {
     state: Object.assign({}, st, {
       phase: "idle",

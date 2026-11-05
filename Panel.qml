@@ -127,39 +127,53 @@ Item {
     }
 
     // Label + optional helper stacked with no gap; control centered on the block.
-    component SettingRow: RowLayout {
+    // Label (+ optional helper) on the left, control right-aligned. Built on
+    // anchors, not a layout: a wrapping helper Text reports its UNWRAPPED
+    // line as implicit width, which inflates the row past the card and pushes
+    // the control off the visible area (toggles ended up unclickable). With
+    // anchors the text column is exactly the space left of the control.
+    component SettingRow: Item {
         id: srow
         property string label: ""
         property string helper: ""
         default property alias control: slot.data
         Layout.fillWidth: true
         Layout.minimumHeight: 46
-        spacing: 8
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 0
+        implicitHeight: Math.max(46, labelCol.implicitHeight)
+
+        Column {
+            id: labelCol
+            anchors.left: parent.left
+            anchors.right: slot.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+
             Text {
+                width: labelCol.width
                 text: srow.label
                 color: Commons.Color.foreground
                 font.pixelSize: 13
+                wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StaticText
                 Accessible.name: srow.label
                 Accessible.description: srow.helper
             }
             Text {
+                width: labelCol.width
                 visible: srow.helper !== ""
                 text: srow.helper
                 color: Commons.Color.muted
                 font.pixelSize: 11
                 wrapMode: Text.WordWrap
-                Layout.fillWidth: true
             }
         }
-        RowLayout {
+
+        Row {
             id: slot
-            Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
-            spacing: 0
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
         }
     }
 
@@ -412,6 +426,7 @@ Item {
                 if (parsedState.lastNudgedAt) {
                     root.timerState.lastNudgedAt = parsedState.lastNudgedAt
                 }
+                seedNudgeOnBoot()
                 updateClock()
             }
         } catch (e) {}
@@ -498,6 +513,43 @@ Item {
         runShellCommand("if command -v playerctl >/dev/null 2>&1; then playerctl -p " + safeNames + " pause 2>/dev/null; fi")
     }
 
+    function resumeSpotify() {
+        var matched = []
+        var resumeFailed = false
+        try {
+            if (typeof Mpris !== "undefined" && Mpris.players) {
+                var players = Mpris.players.values ? Mpris.players.values : Mpris.players
+                var count = players.length !== undefined ? players.length : 0
+                for (var i = 0; i < count; i++) {
+                    var player = players[i]
+                    if (!Effects.isSpotifyPlayer(player)) continue
+                    matched.push(player.identity || player.busName || player.desktopEntry || "unknown")
+                    try {
+                        if (player.canPlay !== false) player.play()
+                    } catch (pe) {
+                        resumeFailed = true
+                        console.warn("[omarchy-focus] spotify resume: MPRIS play() threw:", pe)
+                    }
+                }
+            }
+        } catch (e) {
+            resumeFailed = true
+            console.warn("[omarchy-focus] MPRIS Spotify resume error:", e)
+        }
+
+        if (matched.length > 0) {
+            console.warn("[omarchy-focus] spotify resume: matched MPRIS player(s):", matched.join(", ") +
+                         (resumeFailed ? " (play() error, see above)" : ""))
+        } else {
+            console.warn("[omarchy-focus] spotify resume: no MPRIS player matched; relying on playerctl")
+        }
+
+        // Same defense in depth as the pause path.
+        var names = Effects.spotifyPlayerctlArgs().join(",")
+        var safeNames = "'" + names.replace(/'/g, "'\\''") + "'"
+        runShellCommand("if command -v playerctl >/dev/null 2>&1; then playerctl -p " + safeNames + " play 2>/dev/null; fi")
+    }
+
     function sendNotification(title, message) {
         var cleanTitle = Effects.sanitizeNotifyText(title || "omarchy-focus") || "omarchy-focus"
         var cleanMsg = Effects.sanitizeNotifyText(message || "")
@@ -549,6 +601,11 @@ Item {
         // 3. Spotify pause via MPRIS + fallback
         if (effRes.effects.pauseSpotify) {
             pauseSpotify()
+        }
+
+        // 3b. Spotify resume on the next focus start (only if we paused it)
+        if (effRes.effects.resumeSpotify) {
+            resumeSpotify()
         }
     }
 
@@ -667,6 +724,31 @@ Item {
         newSettings[key] = val
         root.settings = Model.normalizeSettings(newSettings)
         persistSettings()
+        applyLiveDuration(key)
+    }
+
+    // A duration change applies to the RUNNING phase immediately: the
+    // session window becomes startedAt + new duration (paused sessions
+    // re-derive their remaining time the same way). Other settings changes
+    // leave the running clock alone.
+    function applyLiveDuration(key) {
+        var st = root.timerState
+        if (!st) return
+        var phase = st.phase
+        var minutesKey = phase === "focus" ? "focusMinutes"
+                       : phase === "shortBreak" ? "shortBreakMinutes"
+                       : phase === "longBreak" ? "longBreakMinutes" : null
+        if (key !== minutesKey) return
+        var minutes = root.settings[minutesKey]
+        if (typeof minutes !== "number" || minutes <= 0 || st.startedAt === null) return
+        var windowEnd = st.startedAt + Math.round(minutes * 60)
+        var updated = Object.assign({}, st)
+        if (st.pausedAt !== null) {
+            updated.pausedRemaining = Math.max(0, windowEnd - st.pausedAt)
+        } else {
+            updated.endsAt = windowEnd
+        }
+        transitionToState(updated, Math.floor(Date.now() / 1000))
     }
 
     function loadStateAndConfig() {
@@ -674,6 +756,21 @@ Item {
         stateFile.reload()
         logFile.reload()
         updateClock()
+    }
+
+    // After a shell (re)start the idle time instantly looks "due" and every
+    // monitor instance fired the nudge (notifications + Spotify pause) within
+    // a second of boot. Seed the nudge clock once per process start so nudges
+    // count from the restart instead of from before it.
+    property bool bootSeeded: false
+    function seedNudgeOnBoot() {
+        if (root.bootSeeded) return
+        root.bootSeeded = true
+        if (!root.timerState || root.timerState.phase !== "idle") return
+        var now = Math.floor(Date.now() / 1000)
+        var updated = Object.assign({}, root.timerState, { lastNudgedAt: now })
+        root.timerState = updated
+        persistState()
     }
 
     Component.onCompleted: {
@@ -1081,7 +1178,7 @@ Item {
                     id: everyRow
                     readonly property bool bySessions: root.settings.longBreakTriggerMode === "sessions"
                     label: "Long break every"
-                    helper: bySessions ? "sessions of focus only" : "focus minutes only"
+                    helper: ""
                     Stepper {
                         suffix: everyRow.bySessions ? "sessions" : "min"
                         value: everyRow.bySessions ? root.settings.longBreakAfterSessions : root.settings.longBreakAfterMinutes
@@ -1095,8 +1192,22 @@ Item {
                             ? root.updateSetting("longBreakAfterSessions", root.settings.longBreakAfterSessions + 1)
                             : root.updateSetting("longBreakAfterMinutes", root.settings.longBreakAfterMinutes + 15)
                     }
+                }
+                RowLayout {
+                    // Chips on their own row: the stepper + both chips on one
+                    // line overflowed the card and clipped the last chip.
+                    Layout.leftMargin: 16
+                    Layout.bottomMargin: 8
+                    Layout.fillWidth: true
                     Chip { label: "min"; active: !everyRow.bySessions; onPicked: root.updateSetting("longBreakTriggerMode", "minutes") }
-                    Chip { label: "sessions"; active: everyRow.bySessions; onPicked: root.updateSetting("longBreakTriggerMode", "sessions") }
+                    Chip { Layout.leftMargin: 6; label: "sessions"; active: everyRow.bySessions; onPicked: root.updateSetting("longBreakTriggerMode", "sessions") }
+                    Text {
+                        Layout.leftMargin: 8
+                        text: everyRow.bySessions ? "focus sessions" : "focus minutes"
+                        color: Commons.Color.muted
+                        font.pixelSize: 11
+                    }
+                    Item { Layout.fillWidth: true }
                 }
 
                 Divider {}

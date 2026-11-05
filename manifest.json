@@ -32,7 +32,8 @@
       "confetti": true,
       "nudge": true,
       "nudgeGapMinutes": 90,
-      "minLoggedMinutes": 5
+      "minLoggedMinutes": 5,
+      "breakEndMode": "wait"
     }
   }
 }

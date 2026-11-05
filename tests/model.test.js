@@ -199,7 +199,7 @@ describe('Model.js unit tests', () => {
 
     // Stop / finish session
     const res = finish(state, settings, t);
-    assert.equal(res.state.phase, 'idle');
+    assert.equal(res.state.phase, 'shortBreak');
     // Total logged minutes should be 30 (planned) + 12 (overtime) = 42
     assert.deepEqual(res.loggedSession, { t: 3520, minutes: 42 });
     assert.equal(res.state.focusMinutesSinceLongBreak, 42);
@@ -213,7 +213,7 @@ describe('Model.js unit tests', () => {
     // Finish early after 4 minutes (240s)
     t = 1240;
     const res = finish(state, settings, t);
-    assert.equal(res.state.phase, 'idle');
+    assert.equal(res.state.phase, 'shortBreak');
     assert.equal(res.loggedSession, null);
     assert.equal(res.state.focusMinutesSinceLongBreak, 4);
 
@@ -275,7 +275,7 @@ describe('Model.js unit tests', () => {
     // User stops 12 minutes into the 30-minute session (at 1000 + 720 = 1720)
     t = 1720;
     const res = finish(state, settings, t);
-    assert.equal(res.state.phase, 'idle');
+    assert.equal(res.state.phase, 'shortBreak');
     assert.ok(res.loggedSession);
     assert.equal(res.loggedSession.minutes, 12);
     assert.equal(res.loggedSession.t, 1720);
@@ -289,7 +289,7 @@ describe('Model.js unit tests', () => {
     assert.equal(state2.pausedAt, 2600);
     // User clicks reset/finish at t = 3500 (still paused)
     const res2 = finish(state2, settings, 3500);
-    assert.equal(res2.state.phase, 'idle');
+    assert.equal(res2.state.phase, 'shortBreak');
     assert.ok(res2.loggedSession);
     assert.equal(res2.loggedSession.minutes, 10);
     assert.equal(res2.loggedSession.partial, true);
