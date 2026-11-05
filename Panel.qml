@@ -357,6 +357,7 @@ Item {
                 root.timerState = updated
                 persistState()
                 sendNotification("omarchy-focus", Copy.getRandomNudgeLine())
+                if (root.settings.chime !== false) playChime()
                 if (Effects.shouldPauseSpotifyOnNudge(root.settings)) {
                     root.pauseSpotify()
                 }
@@ -595,7 +596,7 @@ Item {
 
         // 2. Chime (freedesktop complete.oga path, exempt from being muted itself)
         if (effRes.effects.chime) {
-            runShellCommand("if command -v mpv >/dev/null 2>&1; then mpv --really-quiet /usr/share/sounds/freedesktop/stereo/complete.oga & elif command -v paplay >/dev/null 2>&1; then paplay /usr/share/sounds/freedesktop/stereo/complete.oga & elif command -v pw-play >/dev/null 2>&1; then pw-play /usr/share/sounds/freedesktop/stereo/complete.oga & fi")
+            playChime()
         }
 
         // 3. Spotify pause via MPRIS + fallback
@@ -607,6 +608,11 @@ Item {
         if (effRes.effects.resumeSpotify) {
             resumeSpotify()
         }
+    }
+
+    // Shared chime: phase ends AND the distraction nudge both play it.
+    function playChime() {
+        runShellCommand("if command -v mpv >/dev/null 2>&1; then mpv --really-quiet /usr/share/sounds/freedesktop/stereo/complete.oga & elif command -v paplay >/dev/null 2>&1; then paplay /usr/share/sounds/freedesktop/stereo/complete.oga & elif command -v pw-play >/dev/null 2>&1; then pw-play /usr/share/sounds/freedesktop/stereo/complete.oga & fi")
     }
 
     function transitionToState(newState, now) {
