@@ -335,6 +335,10 @@ Item {
     }
 
     function updateClock() {
+        // Single gate for every caller (ticker, file loads, onCompleted):
+        // nothing may tick, nudge or persist before the state file has
+        // loaded once.
+        if (!root.stateLoaded) return
         var now = Math.floor(Date.now() / 1000)
         var tickRes = Model.tick(root.timerState, root.settings, now)
         if (tickRes.loggedSession) {
