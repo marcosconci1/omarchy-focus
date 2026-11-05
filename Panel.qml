@@ -71,20 +71,19 @@ Item {
         id: btn
         signal clicked()
         property alias text: label.text
-        implicitWidth: 26
-        implicitHeight: 26
-        radius: 4
-        color: btnMouse.containsMouse ? Commons.Color.muted : "transparent"
-        opacity: btnMouse.containsMouse ? 0.35 : 0.15
-        border.color: Commons.Color.muted
-        border.width: 1
+        implicitWidth: 32
+        implicitHeight: 32
+        Layout.preferredWidth: 32
+        Layout.preferredHeight: 32
+        color: "transparent"
+        border.width: 0
+        activeFocusOnTab: false
 
         Text {
             id: label
             anchors.centerIn: parent
-            color: Commons.Color.foreground
-            font.pixelSize: 15
-            font.bold: true
+            color: Commons.Color.muted
+            font.pixelSize: 14
         }
 
         MouseArea {
@@ -103,8 +102,9 @@ Item {
         implicitWidth: 40
         implicitHeight: 22
         radius: 11
-        color: sw.checked ? Commons.Color.accent : Commons.Color.muted
-        opacity: sw.checked ? 0.9 : 0.3
+        color: sw.checked ? Commons.Color.accent : "transparent"
+        border.width: sw.checked ? 0 : 1
+        border.color: Commons.Color.muted
 
         Rectangle {
             width: 16
@@ -112,7 +112,7 @@ Item {
             radius: 8
             anchors.verticalCenter: parent.verticalCenter
             x: sw.checked ? (parent.width - width - 3) : 3
-            color: Commons.Color.background
+            color: sw.checked ? Commons.Color.background : Commons.Color.muted
 
             Behavior on x {
                 NumberAnimation { duration: 120 }
@@ -122,11 +122,54 @@ Item {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                sw.toggled(!sw.checked)
-            }
+            onClicked: sw.toggled(!sw.checked)
         }
     }
+
+    // Label + optional helper stacked with no gap; control centered on the block.
+    component SettingRow: RowLayout {
+        id: srow
+        property string label: ""
+        property string helper: ""
+        default property alias control: slot.data
+        Layout.fillWidth: true
+        Layout.minimumHeight: 46
+        spacing: 8
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 0
+            Text {
+                text: srow.label
+                color: Commons.Color.foreground
+                font.pixelSize: 13
+                Accessible.role: Accessible.StaticText
+                Accessible.name: srow.label
+                Accessible.description: srow.helper
+            }
+            Text {
+                visible: srow.helper !== ""
+                text: srow.helper
+                color: Commons.Color.muted
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+        }
+        RowLayout {
+            id: slot
+            Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+            spacing: 0
+        }
+    }
+
+    component GroupHeader: Text {
+        color: Commons.Color.foreground
+        font.pixelSize: 14
+        font.bold: true
+        Layout.bottomMargin: 8
+    }
+
     component Stepper: RowLayout {
         id: stp
         property int value: 0
@@ -145,16 +188,24 @@ Item {
         Item {
             id: valueBox
             property bool editing: false
-            Layout.minimumWidth: 36
-            Layout.preferredWidth: valueBox.editing ? 64 : Math.max(valueLabel.implicitWidth, 36)
+            readonly property real slotWidth: Math.max(36, Math.ceil(slotMetrics.advanceWidth) + 8)
+            Layout.minimumWidth: slotWidth
+            Layout.preferredWidth: slotWidth
             Layout.fillHeight: true
+
+            TextMetrics {
+                id: slotMetrics
+                font.pixelSize: 15
+                font.bold: true
+                text: "88" + (stp.suffix !== "" ? " " + stp.suffix : "")
+            }
 
             Text {
                 id: valueLabel
                 anchors.centerIn: parent
                 visible: !valueBox.editing
                 text: stp.value + (stp.suffix !== "" ? " " + stp.suffix : "")
-                color: stp.accentValue ? Commons.Color.accent : Commons.Color.foreground
+                color: Commons.Color.foreground
                 font.pixelSize: 15
                 font.bold: true
             }
@@ -167,7 +218,7 @@ Item {
                 font.bold: true
                 horizontalAlignment: TextInput.AlignHCenter
                 verticalAlignment: TextInput.AlignVCenter
-                color: stp.accentValue ? Commons.Color.accent : Commons.Color.foreground
+                color: Commons.Color.foreground
                 selectionColor: Commons.Color.accent
                 selectedTextColor: Commons.Color.background
                 background: Rectangle {
@@ -989,49 +1040,49 @@ Item {
                 spacing: 0
 
                 // ---- Durations ----
-                Text { text: "Durations"; color: Commons.Color.foreground; font.pixelSize: 14; font.bold: true; Layout.topMargin: 4; Layout.bottomMargin: 14 }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: 8
-                    spacing: 8
-                    Repeater {
-                        model: [
-                            { cap: "Focus", key: "focusMinutes", step: 5 },
-                            { cap: "Short", key: "shortBreakMinutes", step: 1 },
-                            { cap: "Long", key: "longBreakMinutes", step: 5 }
-                        ]
-                        delegate: ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-                            Text { text: modelData.cap; color: Commons.Color.muted; font.pixelSize: 11 }
-                            Stepper {
-                                value: root.settings[modelData.key]
-                                onEdited: (newValue) => root.updateSetting(modelData.key, newValue)
-                                onMinus: root.updateSetting(modelData.key, Math.max(1, root.settings[modelData.key] - modelData.step))
-                                onPlus: root.updateSetting(modelData.key, root.settings[modelData.key] + modelData.step)
-                            }
-                        }
+                GroupHeader { text: "Durations"; Layout.topMargin: 4 }
+                SettingRow {
+                    label: "Focus"
+                    helper: ""
+                    Stepper {
+                        suffix: "min"
+                        minimum: 1
+                        value: root.settings.focusMinutes
+                        onEdited: (newValue) => root.updateSetting("focusMinutes", newValue)
+                        onMinus: root.updateSetting("focusMinutes", Math.max(1, root.settings.focusMinutes - 5))
+                        onPlus: root.updateSetting("focusMinutes", root.settings.focusMinutes + 5)
                     }
                 }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Long break after"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
-                    Chip { label: "Sessions"; active: root.settings.longBreakTriggerMode === "sessions"; onPicked: root.updateSetting("longBreakTriggerMode", "sessions") }
-                    Chip { label: "Minutes"; active: root.settings.longBreakTriggerMode === "minutes"; onPicked: root.updateSetting("longBreakTriggerMode", "minutes") }
-                }
-
-                RowLayout {
-                    id: everyRow
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Layout.leftMargin: 16
-                    readonly property bool bySessions: root.settings.longBreakTriggerMode === "sessions"
-                    Text { text: "every"; color: Commons.Color.muted; font.pixelSize: 13; Layout.fillWidth: true }
+                SettingRow {
+                    label: "Short break"
+                    helper: ""
                     Stepper {
-                        accentValue: true
+                        suffix: "min"
+                        minimum: 1
+                        value: root.settings.shortBreakMinutes
+                        onEdited: (newValue) => root.updateSetting("shortBreakMinutes", newValue)
+                        onMinus: root.updateSetting("shortBreakMinutes", Math.max(1, root.settings.shortBreakMinutes - 1))
+                        onPlus: root.updateSetting("shortBreakMinutes", root.settings.shortBreakMinutes + 1)
+                    }
+                }
+                SettingRow {
+                    label: "Long break"
+                    helper: ""
+                    Stepper {
+                        suffix: "min"
+                        minimum: 1
+                        value: root.settings.longBreakMinutes
+                        onEdited: (newValue) => root.updateSetting("longBreakMinutes", newValue)
+                        onMinus: root.updateSetting("longBreakMinutes", Math.max(1, root.settings.longBreakMinutes - 5))
+                        onPlus: root.updateSetting("longBreakMinutes", root.settings.longBreakMinutes + 5)
+                    }
+                }
+                SettingRow {
+                    id: everyRow
+                    readonly property bool bySessions: root.settings.longBreakTriggerMode === "sessions"
+                    label: "Long break every"
+                    helper: bySessions ? "sessions of focus only" : "focus minutes only"
+                    Stepper {
                         suffix: everyRow.bySessions ? "sessions" : "min"
                         value: everyRow.bySessions ? root.settings.longBreakAfterSessions : root.settings.longBreakAfterMinutes
                         onEdited: (newValue) => everyRow.bySessions
@@ -1044,88 +1095,99 @@ Item {
                             ? root.updateSetting("longBreakAfterSessions", root.settings.longBreakAfterSessions + 1)
                             : root.updateSetting("longBreakAfterMinutes", root.settings.longBreakAfterMinutes + 15)
                     }
+                    Chip { label: "min"; active: !everyRow.bySessions; onPicked: root.updateSetting("longBreakTriggerMode", "minutes") }
+                    Chip { label: "sessions"; active: everyRow.bySessions; onPicked: root.updateSetting("longBreakTriggerMode", "sessions") }
                 }
 
                 Divider {}
 
-                // ---- Behavior ----
-                Text { text: "Behavior"; color: Commons.Color.foreground; font.pixelSize: 14; font.bold: true; Layout.bottomMargin: 8 }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "When focus ends"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
-                    Repeater {
-                        model: ["overtime", "ready", "auto"]
-                        delegate: Chip {
-                            label: modelData
-                            active: root.settings.endOfFocus === modelData
-                            onPicked: root.updateSetting("endOfFocus", modelData)
-                        }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Allow pause"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
+                // ---- While focusing ----
+                GroupHeader { text: "While focusing" }
+                SettingRow {
+                    label: "Allow pause"
+                    helper: "Pick up where you left off. Paused time doesn't count."
                     ToggleSwitch { checked: root.settings.allowPause; onToggled: (st) => root.updateSetting("allowPause", st) }
                 }
+                SettingRow {
+                    label: "Silence notifications"
+                    helper: ""
+                    ToggleSwitch { checked: root.settings.autoDnd; onToggled: (st) => root.updateSetting("autoDnd", st) }
+                }
 
                 Divider {}
 
-                // ---- Feedback ----
-                Text { text: "Feedback"; color: Commons.Color.foreground; font.pixelSize: 14; font.bold: true; Layout.bottomMargin: 8 }
-
+                // ---- When focus time is up ----
+                GroupHeader { text: "When focus time is up" }
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Silence notifications (DND)"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
-                    ToggleSwitch { checked: root.settings.autoDnd; onToggled: (st) => root.updateSetting("autoDnd", st) }
+                    Layout.preferredHeight: 34
+                    Repeater {
+                        model: [
+                            { v: "overtime", t: "Overtime" },
+                            { v: "ready", t: "Stop" },
+                            { v: "auto", t: "Auto break" }
+                        ]
+                        delegate: Chip {
+                            Layout.leftMargin: index === 0 ? 0 : 6
+                            label: modelData.t
+                            active: root.settings.endOfFocus === modelData.v
+                            onPicked: root.updateSetting("endOfFocus", modelData.v)
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
                 }
-                RowLayout {
+                Text {
+                    // Fixed height reserves the longest (2-line) explainer.
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Pause Spotify at end"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
-                    ToggleSwitch { checked: root.settings.pauseSpotifyOnFocusEnd; onToggled: (st) => root.updateSetting("pauseSpotifyOnFocusEnd", st) }
+                    Layout.preferredHeight: Math.ceil(fm2.height * 2)
+                    Layout.bottomMargin: 8
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    color: Commons.Color.muted
+                    font.pixelSize: 11
+                    verticalAlignment: Text.AlignTop
+                    text: root.settings.endOfFocus === "overtime"
+                        ? "The clock keeps running past 0:00 until you press Finish. Extra minutes count toward the session."
+                        : root.settings.endOfFocus === "ready"
+                            ? "The clock stops at 0:00 and the session is saved. Start your break when you're ready."
+                            : "The session is saved and your break starts automatically."
+                    TextMetrics { id: fm2; font.pixelSize: 11; text: "Ag" }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Chime at phase end"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
+                SettingRow {
+                    label: "Play a sound"
+                    helper: ""
                     ToggleSwitch { checked: root.settings.chime; onToggled: (st) => root.updateSetting("chime", st) }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Confetti"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
+                SettingRow {
+                    label: "Pause Spotify during breaks"
+                    helper: ""
+                    ToggleSwitch { checked: root.settings.pauseSpotifyOnFocusEnd; onToggled: (st) => root.updateSetting("pauseSpotifyOnFocusEnd", st) }
+                }
+                SettingRow {
+                    label: "Show confetti"
+                    helper: "A small celebration each time you finish a session."
                     ToggleSwitch { checked: root.settings.confetti; onToggled: (st) => root.updateSetting("confetti", st) }
                 }
+
+                Divider {}
+
+                // ---- When a break ends ----
+                GroupHeader { text: "When a break ends" }
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Remind me to focus"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
-                    ToggleSwitch { checked: root.settings.nudge; onToggled: (st) => root.updateSetting("nudge", st) }
+                    Layout.preferredHeight: 34
+                    Chip { Layout.leftMargin: 0; label: "Wait for me"; active: root.settings.breakEndMode === "wait"; onPicked: root.updateSetting("breakEndMode", "wait") }
+                    Chip { label: "Start next session"; active: root.settings.breakEndMode === "auto"; onPicked: root.updateSetting("breakEndMode", "auto") }
+                    Item { Layout.fillWidth: true }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Layout.leftMargin: 16
-                    opacity: root.settings.nudge ? 1.0 : 0.4
-                    Text { text: "after"; color: Commons.Color.muted; font.pixelSize: 13; Layout.fillWidth: true }
-                    Stepper {
-                        suffix: "min"
-                        minimum: 15
-                        value: root.settings.nudgeGapMinutes
-                        onEdited: (newValue) => root.updateSetting("nudgeGapMinutes", newValue)
-                        onMinus: root.updateSetting("nudgeGapMinutes", Math.max(15, root.settings.nudgeGapMinutes - 15))
-                        onPlus: root.updateSetting("nudgeGapMinutes", root.settings.nudgeGapMinutes + 15)
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    Text { text: "Ignore sessions under"; color: Commons.Color.foreground; font.pixelSize: 13; Layout.fillWidth: true }
+
+                Divider {}
+
+                // ---- History ----
+                GroupHeader { text: "History" }
+                SettingRow {
+                    label: "Don't count sessions under"
+                    helper: "They won't appear in your history or stats. Sessions you finish early still count."
                     Stepper {
                         suffix: "min"
                         minimum: 0
@@ -1133,6 +1195,30 @@ Item {
                         onEdited: (newValue) => root.updateSetting("minLoggedMinutes", newValue)
                         onMinus: root.updateSetting("minLoggedMinutes", Math.max(0, root.settings.minLoggedMinutes - 1))
                         onPlus: root.updateSetting("minLoggedMinutes", root.settings.minLoggedMinutes + 1)
+                    }
+                }
+
+                Divider {}
+
+                // ---- Reminders ----
+                GroupHeader { text: "Reminders" }
+                SettingRow {
+                    label: "Remind me to focus"
+                    helper: "Get a nudge when you haven't started a session in a while."
+                    ToggleSwitch { checked: root.settings.nudge; onToggled: (st) => root.updateSetting("nudge", st) }
+                }
+                SettingRow {
+                    label: "after " + root.settings.nudgeGapMinutes + " min without a session"
+                    helper: ""
+                    visible: root.settings.nudge
+                    Layout.leftMargin: 16
+                    Stepper {
+                        suffix: "min"
+                        minimum: 15
+                        value: root.settings.nudgeGapMinutes
+                        onEdited: (newValue) => root.updateSetting("nudgeGapMinutes", newValue)
+                        onMinus: root.updateSetting("nudgeGapMinutes", Math.max(15, root.settings.nudgeGapMinutes - 15))
+                        onPlus: root.updateSetting("nudgeGapMinutes", root.settings.nudgeGapMinutes + 15)
                     }
                 }
             }

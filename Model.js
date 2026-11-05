@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   longBreakTriggerMode: "minutes",
   longBreakAfterSessions: 4,
   endOfFocus: "overtime",
+  breakEndMode: "wait",
   allowPause: true,
   autoDnd: true,
   pauseSpotifyOnFocusEnd: true,
@@ -40,6 +41,7 @@ function normalizeSettings(raw) {
     longBreakTriggerMode: src.longBreakTriggerMode === "sessions" || src.longBreakTriggerMode === "minutes" ? src.longBreakTriggerMode : DEFAULT_SETTINGS.longBreakTriggerMode,
     longBreakAfterSessions: typeof src.longBreakAfterSessions === "number" && src.longBreakAfterSessions > 0 ? src.longBreakAfterSessions : DEFAULT_SETTINGS.longBreakAfterSessions,
     endOfFocus: (src.endOfFocus === "overtime" || src.endOfFocus === "ready" || src.endOfFocus === "auto") ? src.endOfFocus : DEFAULT_SETTINGS.endOfFocus,
+    breakEndMode: (src.breakEndMode === "wait" || src.breakEndMode === "auto") ? src.breakEndMode : DEFAULT_SETTINGS.breakEndMode,
     allowPause: typeof src.allowPause === "boolean" ? src.allowPause : DEFAULT_SETTINGS.allowPause,
     autoDnd: typeof src.autoDnd === "boolean" ? src.autoDnd : DEFAULT_SETTINGS.autoDnd,
     pauseSpotifyOnFocusEnd: typeof src.pauseSpotifyOnFocusEnd === "boolean" ? src.pauseSpotifyOnFocusEnd : DEFAULT_SETTINGS.pauseSpotifyOnFocusEnd,
@@ -212,6 +214,9 @@ function tick(currentState, settings, now) {
     }
   } else if (st.phase === "shortBreak" || st.phase === "longBreak") {
     if (st.endsAt !== null && t >= st.endsAt) {
+      if (s.breakEndMode === "auto") {
+        return { state: startFocus(st, s, t), loggedSession: null };
+      }
       return {
         state: Object.assign({}, st, {
           phase: "idle",

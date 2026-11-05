@@ -3,7 +3,8 @@
 
 const DEFAULT_EFFECTS_STATE = Object.freeze({
   lastHandledKey: null,
-  dndActive: false
+  dndActive: false,
+  spotifyPausedByUs: false
 });
 
 function getTransitionKey(fromState, toState) {
@@ -25,6 +26,9 @@ function isPhaseEnd(fromPhase, toPhase) {
     return true;
   }
   if (fromPhase === "longBreak" && toPhase === "idle") {
+    return true;
+  }
+  if ((fromPhase === "shortBreak" || fromPhase === "longBreak") && toPhase === "focus") {
     return true;
   }
   return false;
@@ -70,7 +74,7 @@ function decideEffects(fromState, toState, settings, currentEffectsState) {
     return {
       wanted: [],
       restore: [],
-      effects: { dnd: null, chime: false, pauseSpotify: false },
+      effects: { dnd: null, chime: false, pauseSpotify: false, resumeSpotify: false },
       nextEffectsState: Object.assign({}, curState)
     };
   }
@@ -82,10 +86,11 @@ function decideEffects(fromState, toState, settings, currentEffectsState) {
     return {
       wanted: [],
       restore: [],
-      effects: { dnd: null, chime: false, pauseSpotify: false },
+      effects: { dnd: null, chime: false, pauseSpotify: false, resumeSpotify: false },
       nextEffectsState: {
         lastHandledKey: transitionKey,
-        dndActive: curState.dndActive
+        dndActive: curState.dndActive,
+        spotifyPausedByUs: !!curState.spotifyPausedByUs
       }
     };
   }
@@ -95,7 +100,9 @@ function decideEffects(fromState, toState, settings, currentEffectsState) {
   let dndEffect = null;
   let chimeEffect = false;
   let pauseSpotifyEffect = false;
+  let resumeSpotifyEffect = false;
   let nextDndActive = curState.dndActive;
+  let nextSpotifyPausedByUs = !!curState.spotifyPausedByUs;
 
   // 1. DND on: transitioning into focus from non-focus
   const isEnteringFocus = (fromPhase !== "focus" && fromPhase !== "overtime") && (toPhase === "focus");
@@ -124,7 +131,15 @@ function decideEffects(fromState, toState, settings, currentEffectsState) {
     if (s.pauseSpotifyOnFocusEnd !== false) {
       wanted.push("pause_spotify");
       pauseSpotifyEffect = true;
+      nextSpotifyPausedByUs = true;
     }
+  }
+
+  // 3b. Spotify resume: next focus start, only if we paused it
+  if (isEnteringFocus && shouldResumeSpotify(curState, s)) {
+    wanted.push("resume_spotify");
+    resumeSpotifyEffect = true;
+    nextSpotifyPausedByUs = false;
   }
 
   // 4. Chime: on phase end (countdown reached zero)
@@ -141,11 +156,13 @@ function decideEffects(fromState, toState, settings, currentEffectsState) {
     effects: {
       dnd: dndEffect,
       chime: chimeEffect,
-      pauseSpotify: pauseSpotifyEffect
+      pauseSpotify: pauseSpotifyEffect,
+      resumeSpotify: resumeSpotifyEffect
     },
     nextEffectsState: {
       lastHandledKey: transitionKey,
-      dndActive: nextDndActive
+      dndActive: nextDndActive,
+      spotifyPausedByUs: nextSpotifyPausedByUs
     }
   };
 }
@@ -162,6 +179,14 @@ function isSpotifyPlayer(player) {
     }
   }
   return false;
+}
+
+// Pure: should Spotify be resumed when a focus phase starts? Only if this
+// plugin paused it and the pause feature is still enabled.
+function shouldResumeSpotify(effectsState, settings) {
+  if (!effectsState || typeof effectsState !== "object") return false;
+  if (settings && typeof settings === "object" && settings.pauseSpotifyOnFocusEnd === false) return false;
+  return effectsState.spotifyPausedByUs === true;
 }
 
 // Pure: player names handed to `playerctl --player=<comma list>`.
@@ -183,6 +208,7 @@ function sanitizeNotifyText(text) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     isSpotifyPlayer,
+    shouldResumeSpotify,
     spotifyPlayerctlArgs,
     shouldPauseSpotifyOnNudge,
     sanitizeNotifyText,

@@ -475,3 +475,33 @@ describe('Model.js unit tests', () => {
     });
   });
 });
+
+describe('breakEndMode', () => {
+  const brk = (phase) => ({ phase, startedAt: 1000, endsAt: 1300, focusMinutesSinceLongBreak: 12, sessionsSinceLongBreak: 2 });
+  test('default and invalid fallback', () => {
+    assert.equal(DEFAULT_SETTINGS.breakEndMode, 'wait');
+    assert.equal(normalizeSettings({}).breakEndMode, 'wait');
+    assert.equal(normalizeSettings({ breakEndMode: 'bogus' }).breakEndMode, 'wait');
+    assert.equal(normalizeSettings({ breakEndMode: 'auto' }).breakEndMode, 'auto');
+  });
+  for (const phase of ['shortBreak', 'longBreak']) {
+    test(`auto from ${phase} starts focus`, () => {
+      const r = tick(brk(phase), { breakEndMode: 'auto', focusMinutes: 25 }, 1300);
+      assert.equal(r.state.phase, 'focus');
+      assert.equal(r.state.startedAt, 1300);
+      assert.equal(r.state.endsAt, 1300 + 25 * 60);
+      assert.equal(r.state.focusMinutesSinceLongBreak, 12);
+      assert.equal(r.state.sessionsSinceLongBreak, 2);
+      assert.equal(r.loggedSession, null);
+    });
+    test(`wait from ${phase} goes idle`, () => {
+      const r = tick(brk(phase), { breakEndMode: 'wait' }, 1300);
+      assert.equal(r.state.phase, 'idle');
+      assert.equal(r.state.endsAt, null);
+      assert.equal(r.state.sessionsSinceLongBreak, 2);
+    });
+  }
+  test('auto does not fire before break ends', () => {
+    assert.equal(tick(brk('shortBreak'), { breakEndMode: 'auto' }, 1299).state.phase, 'shortBreak');
+  });
+});

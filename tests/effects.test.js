@@ -10,7 +10,8 @@ import {
   isSpotifyPlayer,
   spotifyPlayerctlArgs,
   shouldPauseSpotifyOnNudge,
-  sanitizeNotifyText
+  sanitizeNotifyText,
+  shouldResumeSpotify
 } from '../Effects.js';
 
 describe('isSpotifyPlayer', () => {
@@ -308,5 +309,45 @@ describe('settings panel wiring', () => {
       assert.ok(src.includes('"' + key + '"') || src.includes('settings.' + key), key);
     }
     assert.ok(!src.includes('applyPreset'));
+  });
+});
+
+describe('spotify resume', () => {
+  const focusEnd = { phase: 'focus', startedAt: 1, endsAt: 100 };
+  const ready = { phase: 'ready', startedAt: null, endsAt: null };
+  const idle = { phase: 'idle', startedAt: null, endsAt: null };
+  const focus2 = { phase: 'focus', startedAt: 500, endsAt: 900 };
+  const s = { pauseSpotifyOnFocusEnd: true };
+
+  test('resume once on next focus after pause', () => {
+    const a = decideEffects(focusEnd, ready, s, DEFAULT_EFFECTS_STATE);
+    assert.equal(a.effects.pauseSpotify, true);
+    assert.equal(a.effects.resumeSpotify, false);
+    assert.equal(a.nextEffectsState.spotifyPausedByUs, true);
+    const b = decideEffects(ready, focus2, s, a.nextEffectsState);
+    assert.equal(b.effects.resumeSpotify, true);
+    assert.equal(b.nextEffectsState.spotifyPausedByUs, false);
+    const c = decideEffects(idle, { phase: 'focus', startedAt: 1500, endsAt: 1900 }, s, b.nextEffectsState);
+    assert.equal(c.effects.resumeSpotify, false);
+  });
+  test('no resume when no pause happened', () => {
+    assert.equal(decideEffects(idle, focus2, s, DEFAULT_EFFECTS_STATE).effects.resumeSpotify, false);
+  });
+  test('no resume on non-focus transitions', () => {
+    const st = { lastHandledKey: null, dndActive: false, spotifyPausedByUs: true };
+    const r = decideEffects(ready, { phase: 'shortBreak', startedAt: 5, endsAt: 305 }, s, st);
+    assert.equal(r.effects.resumeSpotify, false);
+    assert.equal(r.nextEffectsState.spotifyPausedByUs, true);
+  });
+  test('resume after break auto-start into focus', () => {
+    const st = { lastHandledKey: null, dndActive: false, spotifyPausedByUs: true };
+    const r = decideEffects({ phase: 'shortBreak', startedAt: 5, endsAt: 305 }, { phase: 'focus', startedAt: 305, endsAt: 900 }, s, st);
+    assert.equal(r.effects.resumeSpotify, true);
+  });
+  test('shouldResumeSpotify helper', () => {
+    assert.equal(shouldResumeSpotify({ spotifyPausedByUs: true }, {}), true);
+    assert.equal(shouldResumeSpotify({ spotifyPausedByUs: false }, {}), false);
+    assert.equal(shouldResumeSpotify({ spotifyPausedByUs: true }, { pauseSpotifyOnFocusEnd: false }), false);
+    assert.equal(shouldResumeSpotify(null, {}), false);
   });
 });
