@@ -33,7 +33,8 @@
       "nudge": true,
       "nudgeGapMinutes": 90,
       "minLoggedMinutes": 5,
-      "breakEndMode": "wait"
+      "breakEndMode": "wait",
+      "overtimeReminderMinutes": 5
     }
   }
 }

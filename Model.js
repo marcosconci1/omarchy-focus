@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   longBreakAfterSessions: 4,
   endOfFocus: "overtime",
   breakEndMode: "wait",
+  overtimeReminderMinutes: 5,
   allowPause: true,
   autoDnd: true,
   pauseSpotifyOnFocusEnd: true,
@@ -39,6 +40,7 @@ function normalizeSettings(raw) {
     longBreakMinutes: typeof src.longBreakMinutes === "number" && src.longBreakMinutes > 0 ? src.longBreakMinutes : DEFAULT_SETTINGS.longBreakMinutes,
     longBreakAfterMinutes: typeof src.longBreakAfterMinutes === "number" && src.longBreakAfterMinutes > 0 ? src.longBreakAfterMinutes : DEFAULT_SETTINGS.longBreakAfterMinutes,
     longBreakTriggerMode: src.longBreakTriggerMode === "sessions" || src.longBreakTriggerMode === "minutes" ? src.longBreakTriggerMode : DEFAULT_SETTINGS.longBreakTriggerMode,
+  overtimeReminderMinutes: typeof src.overtimeReminderMinutes === "number" && src.overtimeReminderMinutes >= 0 ? src.overtimeReminderMinutes : DEFAULT_SETTINGS.overtimeReminderMinutes,
     longBreakAfterSessions: typeof src.longBreakAfterSessions === "number" && src.longBreakAfterSessions > 0 ? src.longBreakAfterSessions : DEFAULT_SETTINGS.longBreakAfterSessions,
     endOfFocus: (src.endOfFocus === "overtime" || src.endOfFocus === "ready" || src.endOfFocus === "auto") ? src.endOfFocus : DEFAULT_SETTINGS.endOfFocus,
     breakEndMode: (src.breakEndMode === "wait" || src.breakEndMode === "auto") ? src.breakEndMode : DEFAULT_SETTINGS.breakEndMode,
@@ -62,6 +64,7 @@ function normalizeState(raw) {
     pausedAt: typeof src.pausedAt === "number" ? src.pausedAt : null,
     pausedRemaining: typeof src.pausedRemaining === "number" ? src.pausedRemaining : null,
     overtimeSince: typeof src.overtimeSince === "number" ? src.overtimeSince : null,
+    overtimeReminderLevel: typeof src.overtimeReminderLevel === "number" ? src.overtimeReminderLevel : 0,
     focusMinutesSinceLongBreak: typeof src.focusMinutesSinceLongBreak === "number" ? src.focusMinutesSinceLongBreak : 0,
     sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0
   };
@@ -182,7 +185,8 @@ function tick(currentState, settings, now) {
         return {
           state: Object.assign({}, st, {
             phase: "overtime",
-            overtimeSince: st.endsAt}),
+            overtimeSince: st.endsAt,
+            overtimeReminderLevel: 0}),
           loggedSession: null
         };
       } else if (s.endOfFocus === "ready") {
@@ -350,6 +354,23 @@ function skip(currentState, settings, now) {
   return { state: Object.assign({}, st), loggedSession: null };
 }
 
+// Pure: when a progressive overtime reminder is due. Returns null or
+// { level, minutes } — level grows every overtimeReminderMinutes of
+// overtime; each level fires once (handled levels live in the state).
+// overtimeReminderMinutes <= 0 disables reminders.
+function overtimeReminder(state, settings, now) {
+  const st = normalizeState(state);
+  const s = normalizeSettings(settings);
+  if (st.phase !== "overtime" || st.overtimeSince === null) return null;
+  const gap = s.overtimeReminderMinutes;
+  if (typeof gap !== "number" || gap <= 0) return null;
+  const overtimeMin = Math.floor((now - st.overtimeSince) / 60);
+  const level = Math.floor(overtimeMin / gap);
+  const handled = st.overtimeReminderLevel || 0;
+  if (level <= handled) return null;
+  return { level: level, minutes: overtimeMin };
+}
+
 function getRemainingSeconds(state, now) {
   const st = normalizeState(state);
   const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
@@ -499,6 +520,7 @@ function shouldNudge(arg1, arg2, arg3, arg4, arg5, arg6) {
 // Module export compatibility for Node.js / CommonJS and browser / QML
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+  overtimeReminder,
     DEFAULT_SETTINGS,
     DEFAULT_STATE,
     DAY_LABELS,

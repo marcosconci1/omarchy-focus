@@ -27,6 +27,28 @@ function getRandomNudgeLine() {
   return NUDGE_LINES[idx];
 }
 
+const OVERTIME_REMINDER_LINES = Object.freeze([
+  [
+    "Overtime started. Wrap up when you can. ⏳",
+    "You're past 0:00 — finish the session when ready."
+  ],
+  [
+    "Still in overtime. The session is waiting to be closed. 📯",
+    "Overtime is adding up — press Finish to bank it."
+  ],
+  [
+    "Long overtime. Close the session — the break misses you. 🛑",
+    "That's plenty of overtime. Finish it and rest."
+  ]
+]);
+
+function getRandomOvertimeReminderLine(level) {
+  const tier = Math.min(2, Math.max(0, level - 1));
+  const lines = OVERTIME_REMINDER_LINES[tier];
+  const idx = Math.floor(Math.random() * lines.length);
+  return lines[idx];
+}
+
 function getRandomPhaseEndLine() {
   const idx = Math.floor(Math.random() * PHASE_END_LINES.length);
   return PHASE_END_LINES[idx];
@@ -38,6 +60,7 @@ if (typeof module !== "undefined" && module.exports) {
     PHASE_END_LINES,
     EMPTY_HEATMAP_LINE,
     getRandomNudgeLine,
+    getRandomOvertimeReminderLine,
     getRandomPhaseEndLine
   };
 }

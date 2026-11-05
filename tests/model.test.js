@@ -12,6 +12,7 @@ import {
   resume,
   tick,
   finish,
+  overtimeReminder,
   skip,
   getRemainingSeconds,
   formatTime,
@@ -505,3 +506,34 @@ describe('breakEndMode', () => {
     assert.equal(tick(brk('shortBreak'), { breakEndMode: 'auto' }, 1299).state.phase, 'shortBreak');
   });
 });
+
+  test('overtimeReminder fires per gap, escalates, dedupes via level, 0 disables', () => {
+    const settings = normalizeSettings({ overtimeReminderMinutes: 5 });
+    const st = Object.assign({}, DEFAULT_STATE, {
+      phase: 'overtime',
+      overtimeSince: 1000,
+      overtimeReminderLevel: 0
+    });
+
+    // 4 minutes in: below the gap
+    assert.equal(overtimeReminder(st, settings, 1000 + 4 * 60), null);
+    // 5 minutes: level 1
+    let r = overtimeReminder(st, settings, 1000 + 5 * 60);
+    assert.deepEqual(r, { level: 1, minutes: 5 });
+    // handled level 1: silent until the next gap
+    const handled1 = Object.assign({}, st, { overtimeReminderLevel: 1 });
+    assert.equal(overtimeReminder(handled1, settings, 1000 + 6 * 60), null);
+    // 10 minutes: level 2
+    r = overtimeReminder(handled1, settings, 1000 + 10 * 60);
+    assert.deepEqual(r, { level: 2, minutes: 10 });
+    // long overtime: level keeps growing
+    const handled3 = Object.assign({}, st, { overtimeReminderLevel: 3 });
+    r = overtimeReminder(handled3, settings, 1000 + 21 * 60);
+    assert.deepEqual(r, { level: 4, minutes: 21 });
+    // gap 0 disables
+    const off = normalizeSettings({ overtimeReminderMinutes: 0 });
+    assert.equal(overtimeReminder(st, off, 1000 + 60 * 60), null);
+    // only overtime phase
+    const focus = Object.assign({}, DEFAULT_STATE, { phase: 'focus', endsAt: 2000, startedAt: 1000 });
+    assert.equal(overtimeReminder(focus, settings, 5000), null);
+  });

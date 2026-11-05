@@ -371,6 +371,21 @@ Item {
             }
         }
 
+        // Progressive overtime reminder: every overtimeReminderMinutes of
+        // overtime, chime + notification, escalating per level. The level
+        // lives in the persisted state, so both monitor instances dedupe.
+        var rem = Model.overtimeReminder(root.timerState, root.settings, now)
+        if (rem) {
+            var updated = Object.assign({}, root.timerState, { overtimeReminderLevel: rem.level })
+            root.timerState = updated
+            persistState()
+            sendNotification("omarchy-focus", Copy.getRandomOvertimeReminderLine(rem.level))
+            if (root.settings.chime !== false) {
+                playChimeTimes(rem.level)
+                console.warn("[omarchy-focus] overtime reminder: level", rem.level, "at", rem.minutes, "min of overtime")
+            }
+        }
+
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
         var isOvertime = root.timerState && root.timerState.phase === "overtime"
         root.displayTime = Model.formatTime(root.remainingSeconds, isOvertime)
@@ -616,6 +631,16 @@ Item {
         if (effRes.effects.resumeSpotify) {
             resumeSpotify()
         }
+    }
+
+    // Progressive chime for overtime reminders: the longer the overtime
+    // runs, the more chimes play per reminder (capped at three).
+    function playChimeTimes(times) {
+        var n = Math.max(1, Math.min(3, times || 1))
+        var play = "if command -v mpv >/dev/null 2>&1; then mpv --really-quiet /usr/share/sounds/freedesktop/stereo/complete.oga; elif command -v paplay >/dev/null 2>&1; then paplay /usr/share/sounds/freedesktop/stereo/complete.oga; elif command -v pw-play >/dev/null 2>&1; then pw-play /usr/share/sounds/freedesktop/stereo/complete.oga; fi"
+        var cmd = ""
+        for (var i = 0; i < n; i++) cmd += (i > 0 ? "sleep 0.7; " : "") + play + "; "
+        runShellCommand(cmd)
     }
 
     // Shared chime: phase ends AND the distraction nudge both play it.
@@ -1318,6 +1343,21 @@ Item {
                             ? "The clock stops at 0:00 and the session is saved. Start your break when you're ready."
                             : "The session is saved and your break starts automatically."
                     TextMetrics { id: fm2; font.pixelSize: 11; text: "Ag" }
+                }
+                SettingRow {
+                    visible: root.settings.endOfFocus === "overtime"
+                    label: "Remind me during overtime"
+                    helper: root.settings.overtimeReminderMinutes > 0
+                        ? "Chime + notification every " + root.settings.overtimeReminderMinutes + " min of overtime, getting louder."
+                        : "Chime + notification while overtime runs. 0 turns it off."
+                    Stepper {
+                        suffix: "min"
+                        minimum: 0
+                        value: root.settings.overtimeReminderMinutes
+                        onEdited: (newValue) => root.updateSetting("overtimeReminderMinutes", newValue)
+                        onMinus: root.updateSetting("overtimeReminderMinutes", Math.max(0, root.settings.overtimeReminderMinutes - 1))
+                        onPlus: root.updateSetting("overtimeReminderMinutes", root.settings.overtimeReminderMinutes + 1)
+                    }
                 }
                 SettingRow {
                     label: "Play a sound"
