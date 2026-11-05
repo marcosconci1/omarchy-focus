@@ -327,7 +327,10 @@ Item {
         repeat: true
         triggeredOnStart: true
         onTriggered: {
-            root.updateClock()
+            // No tick before the state file has loaded once: a premature tick
+            // sees the default state, can nudge, and its persistState would
+            // clobber the real (possibly power-cut-interrupted) state.
+            if (root.stateLoaded) root.updateClock()
         }
     }
 
@@ -428,6 +431,7 @@ Item {
                     root.timerState.lastNudgedAt = parsedState.lastNudgedAt
                 }
                 seedNudgeOnBoot()
+                root.stateLoaded = true
                 updateClock()
             }
         } catch (e) {}
@@ -675,7 +679,10 @@ Item {
         atomicWrites: true
         printErrors: false
         onLoaded: root.applyStateText(text())
-        onLoadFailed: {}
+        onLoadFailed: {
+            root.stateLoaded = true
+            root.seedNudgeOnBoot()
+        }
     }
 
     FileView {
@@ -802,6 +809,11 @@ Item {
     // a second of boot. Seed the nudge clock once per process start so nudges
     // count from the restart instead of from before it.
     property bool bootSeeded: false
+    // The tick must not run (and must not persist/nudge) before the state
+    // file has loaded once: a premature tick sees the default empty state,
+    // fires the boot nudge and its persistState overwrites the real state
+    // file — exactly what a power-cut boot must not do.
+    property bool stateLoaded: false
     function seedNudgeOnBoot() {
         if (root.bootSeeded) return
         root.bootSeeded = true
