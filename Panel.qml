@@ -414,7 +414,7 @@ Item {
         try {
             var parsedState = JSON.parse(raw)
             if (parsedState) {
-                root.timerState = Model.normalizeState(parsedState)
+                root.timerState = finalizeExpiredOnBoot(Model.normalizeState(parsedState))
                 if (parsedState.lastEffectKey) {
                     root.effectsState = {
                         lastHandledKey: parsedState.lastEffectKey,
@@ -682,6 +682,7 @@ Item {
         id: logFile
         path: root.logFilePath
         watchChanges: true
+        atomicWrites: true
         printErrors: false
         onFileChanged: reload()
         onLoaded: root.applyLogText(text())
@@ -762,6 +763,38 @@ Item {
         stateFile.reload()
         logFile.reload()
         updateClock()
+    }
+
+    // A power cut (or long shutdown) mid-session leaves the state file with
+    // a countdown phase whose endsAt is hours in the past. Without this, the
+    // restored session went to overtime counting from power-off and Finish
+    // would log the off-time as focus minutes. Finalize instead: the block
+    // was completed (planned minutes banked, one session counted), state
+    // goes idle, DND restores and the nudge clock re-seeds. Paused sessions
+    // are left alone (resume math keeps paused time uncounted). A normal
+    // shell restart mid-session has endsAt in the future and is untouched.
+    function finalizeExpiredOnBoot(st) {
+        if (!st || st.pausedAt !== null) return st
+        var phase = st.phase
+        if (phase !== "focus" && phase !== "shortBreak" && phase !== "longBreak") return st
+        if (st.endsAt === null) return st
+        var now = Math.floor(Date.now() / 1000)
+        if (now <= st.endsAt) return st
+        var updated = Object.assign({}, st, {
+            phase: "idle",
+            endsAt: null,
+            startedAt: null,
+            pausedAt: null,
+            pausedRemaining: null,
+            overtimeSince: null,
+            lastNudgedAt: now })
+        if (phase === "focus") {
+            var planned = (root.settings && root.settings.focusMinutes > 0) ? root.settings.focusMinutes : 0
+            updated.focusMinutesSinceLongBreak = (st.focusMinutesSinceLongBreak || 0) + planned
+            updated.sessionsSinceLongBreak = (st.sessionsSinceLongBreak || 0) + 1
+        }
+        setSystemDnd(false)
+        return updated
     }
 
     // After a shell (re)start the idle time instantly looks "due" and every
