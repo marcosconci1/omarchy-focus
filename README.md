@@ -1,9 +1,112 @@
 # omarchy-focus
 
-A Pomodoro/focus plugin for Omarchy, replacing the old focus-timer service.
+A pomodoro timer for the Omarchy bar with a weekly heatmap panel. Glanceable, calm, zero infrastructure, and a little bit human.
 
-Status: early development. Requirements are being defined.
+`omarchy-focus` lives right in your bar as a clean status chip and unfolds into a detailed panel with a seven-day focus heatmap, flexible timer controls, and unobtrusive desktop side effects. It follows your desktop's live theme tokens automatically (`qs.Commons` colors: background, foreground, accent, muted, and urgent) with no manual palette configuration needed.
+
+## Features
+
+- **Glanceable Bar Chip**: Shows phase state and remaining countdown at a glance. Dims gracefully when paused or running overtime.
+- **Pomodoro Cycles**: Focus sessions, short breaks, and long breaks with an ultradian anchor (triggers long break after accumulating 90 minutes of total focus).
+- **Weekly Heatmap**: Visual 7-day (Mon–Sun) log of completed sessions bucketed into 4 intensity tiers (1–14, 15–29, 30–59, and 60+ minutes) across 8 columns plus an overflow column.
+- **Flexible End-of-Focus**: Choose `overtime` (count up until stopped), `ready` (wait for break trigger), or `auto` (break begins automatically).
+- **Desktop Side Effects**:
+  - Auto-DND: Silences notifications during focus blocks and restores afterward.
+  - Spotify Pause: Pauses Spotify playback over MPRIS when focus ends.
+  - Chime: Plays an audible phase-completion chime (`freedesktop complete.oga`) exempt from DND muting.
+  - Multi-Monitor Coordination: Synchronized via state file so side effects trigger exactly once across multi-head setups.
+- **Kind Nudges**: Sends gentle, guilt-free reminders when the workstation has been idle past the configured gap.
+- **Celebratory Confetti**: Brief, calm visual celebration inside the panel when finishing a focus block.
 
 ## Install
 
-Coming soon.
+Install and enable with a single command:
+
+```bash
+omarchy plugin add https://github.com/marcosconci1/omarchy-focus.git --enable
+```
+
+## Use
+
+### Bar Chip
+
+| Action | Result |
+| :--- | :--- |
+| **Click Chip** | Toggles the focus panel open or closed. |
+
+### Panel Controls
+
+| Control | Behavior |
+| :--- | :--- |
+| **Start Focus** | Begins a new focus countdown from idle. |
+| **Start Break** | Begins a scheduled break from ready state. |
+| **Pause / Resume** | Pauses active session countdown without losing time; resumes when clicked again. |
+| **Finish** | Stops an active overtime session and records elapsed focus time. |
+| **Skip** (ghost) | Advances to next phase early (focus $\ge$ 5 min is logged as a partial session). |
+| **Reset** (dim) | Resets the active session back to idle. |
+| **Gear (⚙ / ✕)** | Toggles the settings disclosure view. |
+
+## Settings
+
+Settings can be customized directly in the panel's settings view or configured in `~/.config/omarchy/shell.json`.
+
+| Setting | Default | Description |
+| :--- | :--- | :--- |
+| `focusMinutes` | `30` | Duration of focus sessions in minutes (presets: 25/5/15, 50/10/20, 90/20/30). |
+| `shortBreakMinutes` | `5` | Duration of short breaks in minutes. |
+| `longBreakMinutes` | `15` | Duration of long breaks in minutes. |
+| `longBreakAfterMinutes` | `90` | Total accumulated focus minutes required before scheduling a long break. |
+| `endOfFocus` | `"overtime"` | Action on focus completion: `overtime` (count up), `ready` (wait), or `auto` (auto-break). |
+| `allowPause` | `true` | Allows pausing countdown. When disabled, sessions must complete or end early. |
+| `autoDnd` | `true` | Automatically toggles Do Not Disturb during focus blocks and restores after. |
+| `pauseSpotifyOnFocusEnd` | `true` | Pauses Spotify playback via MPRIS when focus session ends. |
+| `chime` | `true` | Plays a completion chime sound when a countdown reaches zero. |
+| `confetti` | `true` | Triggers a calm, brief confetti animation in the panel upon completing focus. |
+| `nudge` | `true` | Enables gentle, friendly reminders when idle past the nudge gap. |
+| `nudgeGapMinutes` | `90` | Inactive minutes before sending a gentle nudge notification. |
+| `minLoggedMinutes` | `5` | Minimum focus duration needed to record a session to history. |
+
+## Where Things Live
+
+- **Runtime State**: `~/.local/state/omarchy/omarchy-focus.json`
+  Keyed to wall-clock time; stores current phase, timestamps, and multi-monitor coordination keys.
+- **Session History Log**: `~/.local/state/omarchy/omarchy-focus-log.jsonl`
+  One JSON line per recorded focus session: `{"t": <epoch_seconds>, "minutes": <count>}`.
+- **Configuration**: `~/.config/omarchy/shell.json`
+  Stored under `plugins["io.github.marcosconci.omarchy-focus"]`.
+
+## Optional Keybindings and Triggers
+
+To bind panel toggling or shortcuts in your window manager:
+
+### Hyprland
+
+```ini
+# Toggle omarchy-focus panel
+bind = $mainMod, P, exec, omarchy-shell plugin toggle io.github.marcosconci.omarchy-focus
+```
+
+### Sway / i3
+
+```ini
+# Toggle omarchy-focus panel
+bindsym $mod+p exec omarchy-shell plugin toggle io.github.marcosconci.omarchy-focus
+```
+
+## Uninstall
+
+To remove the plugin:
+
+```bash
+omarchy plugin remove io.github.marcosconci.omarchy-focus
+```
+
+To remove stored runtime state and session history files:
+
+```bash
+rm -f ~/.local/state/omarchy/omarchy-focus.json ~/.local/state/omarchy/omarchy-focus-log.jsonl
+```
+
+## License
+
+MIT License — Copyright (c) 2026 Marcos Conci.

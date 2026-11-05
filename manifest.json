@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.marcosconci.omarchy-focus",
+  "name": "omarchy-focus",
+  "version": "0.1.0",
+  "author": "Marcos Conci <marcosconci@gmail.com>",
+  "license": "MIT",
+  "description": "A pomodoro timer for the Omarchy bar with a weekly heatmap panel.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "omarchy-focus",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "focusMinutes": 30,
+      "shortBreakMinutes": 5,
+      "longBreakMinutes": 15,
+      "longBreakAfterMinutes": 90,
+      "longBreakTriggerMode": "minutes",
+      "longBreakAfterSessions": 4,
+      "endOfFocus": "overtime",
+      "allowPause": true,
+      "autoDnd": true,
+      "pauseSpotifyOnFocusEnd": true,
+      "chime": true,
+      "confetti": true,
+      "nudge": true,
+      "nudgeGapMinutes": 90,
+      "minLoggedMinutes": 5
+    }
+  }
+}

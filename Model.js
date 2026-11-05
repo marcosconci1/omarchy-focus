@@ -1,0 +1,506 @@
+// Model.js - Pure JavaScript timer logic and state management for omarchy-focus
+// Compatible with both QML JS engine and Node.js (no Qt imports, .pragma-free)
+
+const DEFAULT_SETTINGS = Object.freeze({
+  focusMinutes: 30,
+  shortBreakMinutes: 5,
+  longBreakMinutes: 15,
+  longBreakAfterMinutes: 90,
+  longBreakTriggerMode: "minutes",
+  longBreakAfterSessions: 4,
+  endOfFocus: "overtime",
+  allowPause: true,
+  autoDnd: true,
+  pauseSpotifyOnFocusEnd: true,
+  chime: true,
+  confetti: true,
+  nudge: true,
+  nudgeGapMinutes: 90,
+  minLoggedMinutes: 5
+});
+
+const DEFAULT_STATE = Object.freeze({
+  phase: "idle",
+  endsAt: null,
+  startedAt: null,
+  pausedAt: null,
+  pausedRemaining: null,
+  overtimeSince: null,
+  focusMinutesSinceLongBreak: 0,
+  sessionsSinceLongBreak: 0
+});
+
+function normalizeSettings(raw) {
+  const src = (raw && typeof raw === "object") ? raw : {};
+  return {
+    focusMinutes: typeof src.focusMinutes === "number" && src.focusMinutes > 0 ? src.focusMinutes : DEFAULT_SETTINGS.focusMinutes,
+    shortBreakMinutes: typeof src.shortBreakMinutes === "number" && src.shortBreakMinutes > 0 ? src.shortBreakMinutes : DEFAULT_SETTINGS.shortBreakMinutes,
+    longBreakMinutes: typeof src.longBreakMinutes === "number" && src.longBreakMinutes > 0 ? src.longBreakMinutes : DEFAULT_SETTINGS.longBreakMinutes,
+    longBreakAfterMinutes: typeof src.longBreakAfterMinutes === "number" && src.longBreakAfterMinutes > 0 ? src.longBreakAfterMinutes : DEFAULT_SETTINGS.longBreakAfterMinutes,
+    longBreakTriggerMode: src.longBreakTriggerMode === "sessions" || src.longBreakTriggerMode === "minutes" ? src.longBreakTriggerMode : DEFAULT_SETTINGS.longBreakTriggerMode,
+    longBreakAfterSessions: typeof src.longBreakAfterSessions === "number" && src.longBreakAfterSessions > 0 ? src.longBreakAfterSessions : DEFAULT_SETTINGS.longBreakAfterSessions,
+    endOfFocus: (src.endOfFocus === "overtime" || src.endOfFocus === "ready" || src.endOfFocus === "auto") ? src.endOfFocus : DEFAULT_SETTINGS.endOfFocus,
+    allowPause: typeof src.allowPause === "boolean" ? src.allowPause : DEFAULT_SETTINGS.allowPause,
+    autoDnd: typeof src.autoDnd === "boolean" ? src.autoDnd : DEFAULT_SETTINGS.autoDnd,
+    pauseSpotifyOnFocusEnd: typeof src.pauseSpotifyOnFocusEnd === "boolean" ? src.pauseSpotifyOnFocusEnd : DEFAULT_SETTINGS.pauseSpotifyOnFocusEnd,
+    chime: typeof src.chime === "boolean" ? src.chime : DEFAULT_SETTINGS.chime,
+    confetti: typeof src.confetti === "boolean" ? src.confetti : DEFAULT_SETTINGS.confetti,
+    nudge: typeof src.nudge === "boolean" ? src.nudge : DEFAULT_SETTINGS.nudge,
+    nudgeGapMinutes: typeof src.nudgeGapMinutes === "number" && src.nudgeGapMinutes > 0 ? src.nudgeGapMinutes : DEFAULT_SETTINGS.nudgeGapMinutes,
+    minLoggedMinutes: typeof src.minLoggedMinutes === "number" && src.minLoggedMinutes >= 0 ? src.minLoggedMinutes : DEFAULT_SETTINGS.minLoggedMinutes
+  };
+}
+
+function normalizeState(raw) {
+  const src = (raw && typeof raw === "object") ? raw : {};
+  return {
+    phase: typeof src.phase === "string" ? src.phase : DEFAULT_STATE.phase,
+    endsAt: typeof src.endsAt === "number" ? src.endsAt : null,
+    startedAt: typeof src.startedAt === "number" ? src.startedAt : null,
+    pausedAt: typeof src.pausedAt === "number" ? src.pausedAt : null,
+    pausedRemaining: typeof src.pausedRemaining === "number" ? src.pausedRemaining : null,
+    overtimeSince: typeof src.overtimeSince === "number" ? src.overtimeSince : null,
+    focusMinutesSinceLongBreak: typeof src.focusMinutesSinceLongBreak === "number" ? src.focusMinutesSinceLongBreak : 0,
+    sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0
+  };
+}
+
+function startFocus(currentState, settings, now) {
+  const s = normalizeSettings(settings);
+  const st = normalizeState(currentState);
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+  const durationSec = s.focusMinutes * 60;
+
+  return Object.assign({}, st, {
+    phase: "focus",
+    startedAt: t,
+    endsAt: t + durationSec,
+    pausedAt: null,
+    pausedRemaining: null,
+    overtimeSince: null});
+}
+
+function startBreak(currentState, settings, now) {
+  const s = normalizeSettings(settings);
+  const st = normalizeState(currentState);
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+
+  const isLong = s.longBreakTriggerMode === "sessions"
+    ? st.sessionsSinceLongBreak >= s.longBreakAfterSessions
+    : st.focusMinutesSinceLongBreak >= s.longBreakAfterMinutes;
+  const phase = isLong ? "longBreak" : "shortBreak";
+  const durationMinutes = isLong ? s.longBreakMinutes : s.shortBreakMinutes;
+  const durationSec = durationMinutes * 60;
+
+  return Object.assign({}, st, {
+    phase: phase,
+    startedAt: t,
+    endsAt: t + durationSec,
+    pausedAt: null,
+    pausedRemaining: null,
+    overtimeSince: null,
+    // Reset accumulated minutes if starting long break
+    focusMinutesSinceLongBreak: isLong ? 0 : st.focusMinutesSinceLongBreak,
+    sessionsSinceLongBreak: isLong ? 0 : st.sessionsSinceLongBreak});
+}
+
+function pause(currentState, arg2, arg3) {
+  const st = normalizeState(currentState);
+  let now = undefined;
+  let settings = undefined;
+
+  if (typeof arg2 === "object" && arg2 !== null) {
+    settings = arg2;
+    now = arg3;
+  } else if (typeof arg3 === "object" && arg3 !== null) {
+    settings = arg3;
+    now = arg2;
+  } else {
+    now = arg2;
+  }
+
+  const s = normalizeSettings(settings);
+  if (!s.allowPause) {
+    return Object.assign({}, st);
+  }
+
+  if (st.phase === "idle" || st.phase === "ready" || st.pausedAt !== null) {
+    return Object.assign({}, st);
+  }
+
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+  let remaining = 0;
+  if (st.phase === "overtime") {
+    // For overtime, remaining doesn't count down, but pausedRemaining can store elapsed overtime seconds
+    remaining = st.overtimeSince ? (t - st.overtimeSince) : 0;
+  } else if (st.endsAt !== null) {
+    remaining = Math.max(0, st.endsAt - t);
+  }
+
+  return Object.assign({}, st, {
+    pausedAt: t,
+    pausedRemaining: remaining});
+}
+
+function resume(currentState, now) {
+  const st = normalizeState(currentState);
+  if (st.pausedAt === null) {
+    return Object.assign({}, st);
+  }
+
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+  const remaining = typeof st.pausedRemaining === "number" ? st.pausedRemaining : 0;
+
+  if (st.phase === "overtime") {
+    return Object.assign({}, st, {
+      pausedAt: null,
+      pausedRemaining: null,
+      overtimeSince: t - remaining});
+  }
+
+  return Object.assign({}, st, {
+    endsAt: t + remaining,
+    pausedAt: null,
+    pausedRemaining: null});
+}
+
+function tick(currentState, settings, now) {
+  const st = normalizeState(currentState);
+  const s = normalizeSettings(settings);
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+
+  // If paused or idle or ready, no auto phase transition
+  if (st.pausedAt !== null || st.phase === "idle" || st.phase === "ready") {
+    return { state: Object.assign({}, st), loggedSession: null };
+  }
+
+  if (st.phase === "focus") {
+    if (st.endsAt !== null && t >= st.endsAt) {
+      if (s.endOfFocus === "overtime") {
+        return {
+          state: Object.assign({}, st, {
+            phase: "overtime",
+            overtimeSince: st.endsAt}),
+          loggedSession: null
+        };
+      } else if (s.endOfFocus === "ready") {
+        // Focus complete: log session and switch to ready
+        const plannedMinutes = s.focusMinutes;
+        const logged = computeLoggedSession(plannedMinutes, s.minLoggedMinutes, t);
+        const newAccum = st.focusMinutesSinceLongBreak + plannedMinutes;
+        return {
+          state: Object.assign({}, st, {
+            phase: "ready",
+            endsAt: null,
+            startedAt: null,
+            overtimeSince: null,
+            focusMinutesSinceLongBreak: newAccum,
+            sessionsSinceLongBreak: st.sessionsSinceLongBreak + 1}),
+          loggedSession: logged
+        };
+      } else if (s.endOfFocus === "auto") {
+        // Focus complete: log session and transition automatically to break
+        const plannedMinutes = s.focusMinutes;
+        const logged = computeLoggedSession(plannedMinutes, s.minLoggedMinutes, t);
+        const newAccum = st.focusMinutesSinceLongBreak + plannedMinutes;
+        const nextBreakState = startBreak(Object.assign({}, st, { focusMinutesSinceLongBreak: newAccum, sessionsSinceLongBreak: st.sessionsSinceLongBreak + 1 }), s, t);
+        return {
+          state: nextBreakState,
+          loggedSession: logged
+        };
+      }
+    }
+  } else if (st.phase === "shortBreak" || st.phase === "longBreak") {
+    if (st.endsAt !== null && t >= st.endsAt) {
+      return {
+        state: Object.assign({}, st, {
+          phase: "idle",
+          endsAt: null,
+          startedAt: null,
+          overtimeSince: null}),
+        loggedSession: null
+      };
+    }
+  }
+
+  return { state: Object.assign({}, st), loggedSession: null };
+}
+
+function computeLoggedSession(totalMinutes, minLoggedMinutes, epoch, isPartial = false) {
+  if (totalMinutes >= minLoggedMinutes) {
+    const entry = { t: epoch, minutes: totalMinutes };
+    if (isPartial) {
+      entry.partial = true;
+    }
+    return entry;
+  }
+  return null;
+}
+
+function finish(currentState, settings, now) {
+  const st = normalizeState(currentState);
+  const s = normalizeSettings(settings);
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+
+  let loggedSession = null;
+  let accumFocus = st.focusMinutesSinceLongBreak;
+  let accumSessions = st.sessionsSinceLongBreak;
+
+  if (st.phase === "focus") {
+    // Session interrupted or finished early/on-time
+    const effectiveNow = st.pausedAt !== null ? st.pausedAt : t;
+    const elapsedSec = st.startedAt !== null ? Math.max(0, effectiveNow - st.startedAt) : 0;
+    const elapsedMinutes = Math.floor(elapsedSec / 60);
+    const isEarly = st.endsAt !== null && effectiveNow < st.endsAt;
+    loggedSession = computeLoggedSession(elapsedMinutes, s.minLoggedMinutes, t, isEarly);
+    accumFocus += elapsedMinutes;
+    accumSessions += 1;
+  } else if (st.phase === "overtime") {
+    // Focus was completed + overtime elapsed
+    const plannedMinutes = s.focusMinutes;
+    const effectiveNow = st.pausedAt !== null ? (st.overtimeSince + (st.pausedRemaining || 0)) : t;
+    const overtimeSec = st.overtimeSince !== null ? Math.max(0, effectiveNow - st.overtimeSince) : 0;
+    const overtimeMinutes = Math.floor(overtimeSec / 60);
+    const totalMinutes = plannedMinutes + overtimeMinutes;
+    loggedSession = computeLoggedSession(totalMinutes, s.minLoggedMinutes, t, false);
+    accumFocus += totalMinutes;
+    accumSessions += 1;
+  }
+
+  return {
+    state: Object.assign({}, st, {
+      phase: "idle",
+      endsAt: null,
+      startedAt: null,
+      pausedAt: null,
+      pausedRemaining: null,
+      overtimeSince: null,
+      focusMinutesSinceLongBreak: accumFocus,
+      sessionsSinceLongBreak: accumSessions}),
+    loggedSession: loggedSession
+  };
+}
+
+function skip(currentState, settings, now) {
+  const st = normalizeState(currentState);
+  const s = normalizeSettings(settings);
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+
+  // If currently in focus or overtime, skip finishes and logs if >= minLoggedMinutes
+  // then starts break per policy
+  let loggedSession = null;
+  let accumFocus = st.focusMinutesSinceLongBreak;
+  let accumSessions = st.sessionsSinceLongBreak;
+
+  if (st.phase === "focus") {
+    const effectiveNow = st.pausedAt !== null ? st.pausedAt : t;
+    const elapsedSec = st.startedAt !== null ? Math.max(0, effectiveNow - st.startedAt) : 0;
+    const elapsedMinutes = Math.floor(elapsedSec / 60);
+    const isEarly = st.endsAt !== null && effectiveNow < st.endsAt;
+    loggedSession = computeLoggedSession(elapsedMinutes, s.minLoggedMinutes, t, isEarly);
+    accumFocus += elapsedMinutes;
+    accumSessions += 1;
+    const nextState = startBreak(Object.assign({}, st, { focusMinutesSinceLongBreak: accumFocus, sessionsSinceLongBreak: accumSessions }), s, t);
+    return { state: nextState, loggedSession: loggedSession };
+  } else if (st.phase === "overtime") {
+    const plannedMinutes = s.focusMinutes;
+    const effectiveNow = st.pausedAt !== null ? (st.overtimeSince + (st.pausedRemaining || 0)) : t;
+    const overtimeSec = st.overtimeSince !== null ? Math.max(0, effectiveNow - st.overtimeSince) : 0;
+    const overtimeMinutes = Math.floor(overtimeSec / 60);
+    const totalMinutes = plannedMinutes + overtimeMinutes;
+    loggedSession = computeLoggedSession(totalMinutes, s.minLoggedMinutes, t);
+    accumFocus += totalMinutes;
+    accumSessions += 1;
+    const nextState = startBreak(Object.assign({}, st, { focusMinutesSinceLongBreak: accumFocus, sessionsSinceLongBreak: accumSessions }), s, t);
+    return { state: nextState, loggedSession: loggedSession };
+  } else if (st.phase === "ready") {
+    // Ready -> start break
+    const nextState = startBreak(st, s, t);
+    return { state: nextState, loggedSession: null };
+  } else if (st.phase === "shortBreak" || st.phase === "longBreak") {
+    // Break skipped -> back to idle
+    return {
+      state: Object.assign({}, st, {
+        phase: "idle",
+        endsAt: null,
+        startedAt: null,
+        pausedAt: null,
+        pausedRemaining: null,
+        overtimeSince: null}),
+      loggedSession: null
+    };
+  }
+
+  return { state: Object.assign({}, st), loggedSession: null };
+}
+
+function getRemainingSeconds(state, now) {
+  const st = normalizeState(state);
+  const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+
+  if (st.phase === "overtime") {
+    if (st.pausedAt !== null) {
+      return typeof st.pausedRemaining === "number" ? st.pausedRemaining : 0;
+    }
+    return st.overtimeSince !== null ? Math.max(0, t - st.overtimeSince) : 0;
+  }
+
+  if (st.pausedAt !== null && typeof st.pausedRemaining === "number") {
+    return st.pausedRemaining;
+  }
+
+  if (st.endsAt !== null) {
+    return Math.max(0, st.endsAt - t);
+  }
+
+  return 0;
+}
+
+function formatTime(seconds, isOvertime) {
+  const sec = Math.max(0, Math.floor(seconds || 0));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  const padM = m < 10 ? "0" + m : "" + m;
+  const padS = s < 10 ? "0" + s : "" + s;
+  const prefix = isOvertime ? "+" : "";
+  return prefix + padM + ":" + padS;
+}
+
+const DAY_LABELS = Object.freeze(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+
+function getBucketLevel(minutes) {
+  const m = typeof minutes === "number" ? minutes : 0;
+  if (m < 1) return 0;
+  if (m < 15) return 1;
+  if (m < 30) return 2;
+  if (m < 60) return 3;
+  return 4;
+}
+
+function getWeekStartAnchor(now) {
+  const d = now ? (typeof now === "number" ? new Date(now > 1e11 ? now : now * 1000) : new Date(now)) : new Date();
+  const day = d.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
+  const diffToMonday = (day === 0 ? -6 : 1 - day);
+  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + diffToMonday, 0, 0, 0, 0);
+  return Math.floor(monday.getTime() / 1000);
+}
+
+function bucketHeatmap(logEntries, minLoggedMinutes, weekStartAnchor) {
+  let anchor = weekStartAnchor;
+  if (typeof anchor !== "number") {
+    anchor = getWeekStartAnchor(Date.now());
+  } else if (anchor > 1e11) {
+    anchor = Math.floor(anchor / 1000);
+  }
+  const minMinutes = typeof minLoggedMinutes === "number" ? minLoggedMinutes : 0;
+  const entries = Array.isArray(logEntries) ? logEntries : [];
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry || typeof entry.t !== "number" || typeof entry.minutes !== "number") {
+      continue;
+    }
+    if (entry.minutes < minMinutes) continue;
+    const diffSec = entry.t - anchor;
+    if (diffSec < 0) continue;
+    const dayIndex = Math.floor(diffSec / 86400);
+    if (dayIndex >= 0 && dayIndex < 7) {
+      counts[dayIndex] += 1;
+    }
+  }
+
+  return { days: DAY_LABELS.slice(0, 7), counts: counts };
+}
+
+function shouldNudge(arg1, arg2, arg3, arg4, arg5, arg6) {
+  let now;
+  let lastFocusAt;
+  let nudgeGapMinutes;
+  let lastNudgedAt;
+  let phase = "idle";
+  let nudgeEnabled = true;
+
+  if (typeof arg1 === "object" && arg1 !== null && typeof arg1.now !== "undefined") {
+    // Options object: { now, lastFocusAt, nudgeGapMinutes, lastNudgedAt, phase, nudge/nudgeEnabled }
+    now = arg1.now;
+    lastFocusAt = arg1.lastFocusAt;
+    nudgeGapMinutes = typeof arg1.nudgeGapMinutes === "number" ? arg1.nudgeGapMinutes : 90;
+    lastNudgedAt = arg1.lastNudgedAt;
+    phase = typeof arg1.phase === "string" ? arg1.phase : "idle";
+    nudgeEnabled = typeof arg1.nudge === "boolean" ? arg1.nudge : (typeof arg1.nudgeEnabled === "boolean" ? arg1.nudgeEnabled : true);
+  } else if (typeof arg1 === "object" && arg1 !== null && typeof arg1.phase === "string") {
+    // State + Settings signature: (state, settings, now, lastFocusAt, lastNudgedAt)
+    const st = arg1;
+    const settings = (typeof arg2 === "object" && arg2 !== null) ? arg2 : {};
+    phase = st.phase || "idle";
+    nudgeEnabled = typeof settings.nudge === "boolean" ? settings.nudge : true;
+    nudgeGapMinutes = typeof settings.nudgeGapMinutes === "number" ? settings.nudgeGapMinutes : 90;
+    now = typeof arg3 === "number" ? arg3 : Math.floor(Date.now() / 1000);
+    lastFocusAt = typeof arg4 === "number" ? arg4 : (st.lastFocusAt || 0);
+    lastNudgedAt = typeof arg5 === "number" ? arg5 : (st.lastNudgedAt || 0);
+  } else {
+    // Positional signature: (now, lastFocusAt, nudgeGapMinutes, lastNudgedAt, phase, nudgeEnabled)
+    now = arg1;
+    lastFocusAt = arg2;
+    nudgeGapMinutes = typeof arg3 === "number" ? arg3 : 90;
+    lastNudgedAt = arg4;
+    phase = typeof arg5 === "string" ? arg5 : "idle";
+    nudgeEnabled = typeof arg6 === "boolean" ? arg6 : true;
+  }
+
+  // 1. If nudge toggle is off, never nudge
+  if (!nudgeEnabled) {
+    return false;
+  }
+
+  // 2. Never fires during an active session or a break
+  if (phase === "focus" || phase === "overtime" || phase === "shortBreak" || phase === "longBreak" || phase === "ready") {
+    return false;
+  }
+
+  // 3. Must have valid numeric timestamps
+  if (typeof now !== "number" || typeof lastFocusAt !== "number" || lastFocusAt <= 0) {
+    return false;
+  }
+
+  // 4. Idle duration check
+  const gapSeconds = (nudgeGapMinutes > 0 ? nudgeGapMinutes : 90) * 60;
+  if (now - lastFocusAt < gapSeconds) {
+    return false;
+  }
+
+  // 5. At most once per idle gap:
+  // If lastNudgedAt is at or after lastFocusAt, we have already nudged during this idle gap.
+  // Any focus session sets lastFocusAt > lastNudgedAt, which resets the gap.
+  if (typeof lastNudgedAt === "number" && lastNudgedAt >= lastFocusAt) {
+    return false;
+  }
+
+  return true;
+}
+
+// Module export compatibility for Node.js / CommonJS and browser / QML
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    DEFAULT_SETTINGS,
+    DEFAULT_STATE,
+    DAY_LABELS,
+    normalizeSettings,
+    normalizeState,
+    startFocus,
+    startBreak,
+    pause,
+    resume,
+    tick,
+    finish,
+    skip,
+    getRemainingSeconds,
+    formatTime,
+    computeLoggedSession,
+    getBucketLevel,
+    getWeekStartAnchor,
+    bucketHeatmap,
+    shouldNudge
+  };
+}

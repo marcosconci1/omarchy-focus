@@ -1,0 +1,149 @@
+import QtQuick
+import QtQuick.Layouts
+import qs.Commons as Commons
+import qs.Ui
+import "Model.js" as Model
+
+BarWidget {
+    id: root
+    moduleName: "io.github.marcosconci.omarchy-focus"
+
+    // Sizing
+    implicitWidth: chipRow.implicitWidth + 16
+    implicitHeight: 28
+
+    // Popup state — shape contract for the shell (open/close/toggle/opened).
+    // The popup itself is a shell PopupCard so it renders in its own layer
+    // surface below the bar instead of being clipped to the bar window.
+    property bool popupOpen: false
+    readonly property bool opened: popupOpen
+
+    function open() { popupOpen = true }
+    function close() { popupOpen = false }
+    function toggle() { popupOpen = !popupOpen }
+    function show() { root.open() }
+
+    // State properties (synced from the panel content, or defaults)
+    property var panelSettings: panelLoader.item ? panelLoader.item.settings : Model.DEFAULT_SETTINGS
+    property var timerState: panelLoader.item ? panelLoader.item.timerState : Model.DEFAULT_STATE
+    property int remainingSeconds: panelLoader.item ? panelLoader.item.remainingSeconds : 0
+    property string displayTime: panelLoader.item ? panelLoader.item.displayTime : "00:00"
+
+    // Fallback timer to update countdown if panel is not loaded
+    Timer {
+        id: ticker
+        interval: 1000
+        running: !panelLoader.item
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            root.remainingSeconds = Model.getRemainingSeconds(root.timerState)
+            const isOvertime = root.timerState && root.timerState.phase === "overtime"
+            root.displayTime = Model.formatTime(root.remainingSeconds, isOvertime)
+        }
+    }
+
+    // Phase color resolution from Omarchy theme tokens via qs.Commons
+    function getPhaseColor() {
+        if (!root.timerState) {
+            return Commons.Color.foreground
+        }
+
+        switch (root.timerState.phase) {
+            case "focus":
+                return Commons.Color.accent
+            case "shortBreak":
+            case "longBreak":
+                return Commons.Color.muted
+            case "overtime":
+                return Commons.Color.urgent
+            case "ready":
+                return Commons.Color.accent
+            case "idle":
+            default:
+                return Commons.Color.foreground
+        }
+    }
+
+    Rectangle {
+        id: chipBackground
+        anchors.fill: parent
+        radius: 4
+        color: (mouseArea.containsMouse || root.opened) ? Commons.Color.muted : "transparent"
+        opacity: (mouseArea.containsMouse || root.opened) ? 0.15 : 1.0
+
+        Behavior on color {
+            ColorAnimation { duration: 150 }
+        }
+    }
+
+    RowLayout {
+        id: chipRow
+        anchors.centerIn: parent
+        spacing: 6
+
+        // Phase indicator dot
+        Rectangle {
+            width: 8
+            height: 8
+            radius: 4
+            color: root.getPhaseColor()
+            opacity: (root.timerState && root.timerState.pausedAt !== null) ? 0.4 : 1.0
+            Layout.alignment: Qt.AlignVCenter
+        }
+
+        // Timer label
+        Text {
+            id: timeText
+            text: root.displayTime
+            color: root.getPhaseColor()
+            opacity: (root.timerState && root.timerState.pausedAt !== null) ? 0.5 : 1.0
+            font.bold: true
+            font.pixelSize: 13
+            Layout.alignment: Qt.AlignVCenter
+        }
+    }
+
+    MouseArea {
+        id: mouseArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+            root.toggle()
+        }
+    }
+
+    // Popup panel — shell-owned layer surface anchored under the chip.
+    // IPC: the bar host registers the io.github.marcosconci.omarchy-focus
+    // target automatically for widgets exposing open/close/opened (see
+    // shell.summon / shell.toggle) — no per-widget IpcHandler needed.
+    // KeyboardPanel (not PopupCard): the settings view has text fields, and
+    // xdg popups can never take keyboard focus. KeyboardPanel is the shell's
+    // layer-shell panel with Exclusive-prime → OnDemand keyboard focus — a
+    // drop-in for PopupCard's API.
+    KeyboardPanel {
+        id: panelCard
+        anchorItem: root
+        bar: root.bar
+        owner: root
+        open: root.popupOpen
+        contentWidth: 350
+        contentHeight: panelCard.fittedContentHeight(panelLoader.item ? panelLoader.item.implicitHeight : 0)
+
+        Loader {
+            id: panelLoader
+            anchors.fill: parent
+            source: "Panel.qml"
+            onLoaded: {
+                panelLoader.item.hostWidget = root
+                panelLoader.item.settings = Model.normalizeSettings(root.settings)
+            }
+        }
+    }
+
+    // The shell re-injects settings (merged with manifest defaults) whenever
+    // the bar layout entry changes — e.g. after the panel persists one.
+    // Normalized here so every binding sees concrete values immediately.
+    onSettingsChanged: if (panelLoader.item) panelLoader.item.settings = Model.normalizeSettings(settings)
+}
