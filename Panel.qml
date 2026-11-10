@@ -65,6 +65,7 @@ Item {
     // never expanded by the QML engine)
     readonly property string stateFilePath: Quickshell.env("HOME") + "/.local/state/omarchy/omarchy-focus.json"
     readonly property string logFilePath: Quickshell.env("HOME") + "/.local/state/omarchy/omarchy-focus-log.jsonl"
+    readonly property string chimeFilePath: decodeURIComponent(Qt.resolvedUrl("assets/sounds/soft-focus-cue.wav").toString().replace(/^file:\/\//, ""))
 
     // Inline UI helpers
     component StepperButton: Rectangle {
@@ -638,17 +639,25 @@ Item {
 
     // Progressive chime for overtime reminders: the longer the overtime
     // runs, the more chimes play per reminder (capped at three).
+    // Use the bundled, approved musical cue in every audio backend.
+    function chimePlaybackCommand() {
+        var sound = "'" + root.chimeFilePath.replace(/'/g, "'\\''") + "'"
+        return "if command -v mpv >/dev/null 2>&1; then mpv --really-quiet --volume=20 " + sound +
+            "; elif command -v paplay >/dev/null 2>&1; then paplay --volume=13107 " + sound +
+            "; elif command -v pw-play >/dev/null 2>&1; then pw-play --volume=0.2 " + sound + "; fi"
+    }
+
     function playChimeTimes(times) {
         var n = Math.max(1, Math.min(3, times || 1))
-        var play = "if command -v mpv >/dev/null 2>&1; then mpv --really-quiet /usr/share/sounds/freedesktop/stereo/complete.oga; elif command -v paplay >/dev/null 2>&1; then paplay /usr/share/sounds/freedesktop/stereo/complete.oga; elif command -v pw-play >/dev/null 2>&1; then pw-play /usr/share/sounds/freedesktop/stereo/complete.oga; fi"
+        var play = chimePlaybackCommand()
         var cmd = ""
         for (var i = 0; i < n; i++) cmd += (i > 0 ? "sleep 0.7; " : "") + play + "; "
         runShellCommand(cmd)
     }
 
-    // Shared chime: phase ends AND the distraction nudge both play it.
+    // Do not block notification delivery or music controls while the cue plays.
     function playChime() {
-        runShellCommand("if command -v mpv >/dev/null 2>&1; then mpv --really-quiet /usr/share/sounds/freedesktop/stereo/complete.oga & elif command -v paplay >/dev/null 2>&1; then paplay /usr/share/sounds/freedesktop/stereo/complete.oga & elif command -v pw-play >/dev/null 2>&1; then pw-play /usr/share/sounds/freedesktop/stereo/complete.oga & fi")
+        runShellCommand("(" + chimePlaybackCommand() + ") &")
     }
 
     function transitionToState(newState, now) {
