@@ -53,7 +53,13 @@ Item {
 
     property var heatmapCounts: [0, 0, 0, 0, 0, 0, 0]
     property int remainingSeconds: 0
-    property string displayTime: "00:00"
+    readonly property string displayTime: {
+        var phase = root.timerState ? root.timerState.phase : "idle"
+        var seconds = phase === "idle"
+            ? Math.round(Model.normalizeSettings(root.settings).focusMinutes * 60)
+            : root.remainingSeconds
+        return Model.formatTime(seconds, phase === "overtime")
+    }
     property bool settingsOpen: false
     property var effectsState: Effects.DEFAULT_EFFECTS_STATE
 
@@ -388,8 +394,6 @@ Item {
         }
 
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
-        var isOvertime = root.timerState && root.timerState.phase === "overtime"
-        root.displayTime = Model.formatTime(root.remainingSeconds, isOvertime)
     }
 
     // Phase helpers
@@ -785,10 +789,8 @@ Item {
         applyLiveDuration(key, previousValue)
     }
 
-    // A duration change applies to the RUNNING phase immediately: the
-    // session window becomes startedAt + new duration (paused sessions
-    // re-derive their remaining time the same way). Other settings changes
-    // leave the running clock alone.
+    // Apply only the duration delta to the existing timeline. Rebuilding
+    // endsAt from startedAt would erase the compensation made by Resume.
     function applyLiveDuration(key, previousValue) {
         var st = root.timerState
         if (!st) return
@@ -898,8 +900,6 @@ Item {
             transitionToState(targetState, now)
         }
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
-        var isOvertime = root.timerState && root.timerState.phase === "overtime"
-        root.displayTime = Model.formatTime(root.remainingSeconds, isOvertime)
     }
 
     function skipSession() {
@@ -908,8 +908,6 @@ Item {
         if (res.loggedSession) recordLoggedSession(res.loggedSession)
         transitionToState(res.state, now)
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
-        var isOvertime = root.timerState && root.timerState.phase === "overtime"
-        root.displayTime = Model.formatTime(root.remainingSeconds, isOvertime)
     }
 
     function resetSession() {
@@ -918,8 +916,6 @@ Item {
         if (res.loggedSession) recordLoggedSession(res.loggedSession)
         transitionToState(res.state, now)
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
-        var isOvertime = root.timerState && root.timerState.phase === "overtime"
-        root.displayTime = Model.formatTime(root.remainingSeconds, isOvertime)
     }
 
     function todayIndex() {
