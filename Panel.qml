@@ -833,10 +833,8 @@ Item {
         return updated
     }
 
-    // After a shell (re)start the idle time instantly looks "due" and every
-    // monitor instance fired the nudge (notifications + Spotify pause) within
-    // a second of boot. Seed the nudge clock once per process start so nudges
-    // count from the restart instead of from before it.
+    // Seed only a missing baseline. Replacing a persisted deadline on each
+    // reload postpones the reminder forever during ordinary shell updates.
     property bool bootSeeded: false
     // The tick must not run (and must not persist/nudge) before the state
     // file has loaded once: a premature tick sees the default empty state,
@@ -847,6 +845,7 @@ Item {
         if (root.bootSeeded) return
         root.bootSeeded = true
         if (!root.timerState || root.timerState.phase !== "idle") return
+        if (typeof root.timerState.lastNudgedAt === "number" && root.timerState.lastNudgedAt > 0) return
         var now = Math.floor(Date.now() / 1000)
         var updated = Object.assign({}, root.timerState, { lastNudgedAt: now })
         root.timerState = updated

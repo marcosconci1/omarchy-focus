@@ -385,7 +385,7 @@ describe('Model.js unit tests', () => {
       assert.equal(shouldNudge(1000 + 7200, lastFocus, gapMin, null, 'idle', true), true);
     });
 
-    test('at most once per idle gap (does not fire again if already nudged during current gap)', () => {
+    test('suppresses repeat reminders until another full interval has elapsed', () => {
       const lastFocus = 1000;
       const gapMin = 90; // 5400s
       const firstNudgeTime = 1000 + 5400; // 6400

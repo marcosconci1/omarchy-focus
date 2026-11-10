@@ -496,25 +496,17 @@ function shouldNudge(arg1, arg2, arg3, arg4, arg5, arg6) {
     return false;
   }
 
-  // 3. Must have valid numeric timestamps
-  if (typeof now !== "number" || typeof lastFocusAt !== "number" || lastFocusAt <= 0) {
-    return false;
-  }
+  // Startup seeds lastNudgedAt to prevent an immediate alert. That is a
+  // cooldown baseline, not a permanent veto until the next focus session.
+  // A fresh install may have no focus history at all.
+  if (typeof now !== "number" || !isFinite(now)) return false;
+  const focusAt = typeof lastFocusAt === "number" && isFinite(lastFocusAt) ? Math.max(0, lastFocusAt) : 0;
+  const nudgedAt = typeof lastNudgedAt === "number" && isFinite(lastNudgedAt) ? Math.max(0, lastNudgedAt) : 0;
+  const baseline = Math.max(focusAt, nudgedAt);
+  if (baseline <= 0) return false;
 
-  // 4. Idle duration check
   const gapSeconds = (nudgeGapMinutes > 0 ? nudgeGapMinutes : 90) * 60;
-  if (now - lastFocusAt < gapSeconds) {
-    return false;
-  }
-
-  // 5. At most once per idle gap:
-  // If lastNudgedAt is at or after lastFocusAt, we have already nudged during this idle gap.
-  // Any focus session sets lastFocusAt > lastNudgedAt, which resets the gap.
-  if (typeof lastNudgedAt === "number" && lastNudgedAt >= lastFocusAt) {
-    return false;
-  }
-
-  return true;
+  return now - baseline >= gapSeconds;
 }
 
 // Module export compatibility for Node.js / CommonJS and browser / QML
