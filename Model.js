@@ -27,6 +27,7 @@ const DEFAULT_STATE = Object.freeze({
   startedAt: null,
   pausedAt: null,
   pausedRemaining: null,
+  pausedSeconds: 0,
   overtimeSince: null,
   focusMinutesSinceLongBreak: 0,
   sessionsSinceLongBreak: 0
@@ -63,8 +64,12 @@ function normalizeState(raw) {
     startedAt: typeof src.startedAt === "number" ? src.startedAt : null,
     pausedAt: typeof src.pausedAt === "number" ? src.pausedAt : null,
     pausedRemaining: typeof src.pausedRemaining === "number" ? src.pausedRemaining : null,
+    pausedSeconds: typeof src.pausedSeconds === "number" && src.pausedSeconds >= 0 ? src.pausedSeconds : 0,
     overtimeSince: typeof src.overtimeSince === "number" ? src.overtimeSince : null,
     overtimeReminderLevel: typeof src.overtimeReminderLevel === "number" ? src.overtimeReminderLevel : 0,
+    // Freeze the completed block at overtime entry. Later settings edits
+    // must not retroactively change how many focus minutes are logged.
+    completedFocusMinutes: typeof src.completedFocusMinutes === "number" ? src.completedFocusMinutes : null,
     focusMinutesSinceLongBreak: typeof src.focusMinutesSinceLongBreak === "number" ? src.focusMinutesSinceLongBreak : 0,
     sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0
   };
@@ -82,7 +87,9 @@ function startFocus(currentState, settings, now) {
     endsAt: t + durationSec,
     pausedAt: null,
     pausedRemaining: null,
-    overtimeSince: null});
+    pausedSeconds: 0,
+    overtimeSince: null,
+    completedFocusMinutes: null});
 }
 
 function startBreak(currentState, settings, now) {
@@ -104,6 +111,7 @@ function startBreak(currentState, settings, now) {
     pausedAt: null,
     pausedRemaining: null,
     overtimeSince: null,
+    pausedSeconds: 0,
     // Reset accumulated minutes if starting long break
     focusMinutesSinceLongBreak: isLong ? 0 : st.focusMinutesSinceLongBreak,
     sessionsSinceLongBreak: isLong ? 0 : st.sessionsSinceLongBreak});
@@ -165,6 +173,7 @@ function resume(currentState, now) {
 
   return Object.assign({}, st, {
     endsAt: t + remaining,
+    pausedSeconds: st.pausedSeconds + Math.max(0, t - st.pausedAt),
     pausedAt: null,
     pausedRemaining: null});
 }
@@ -186,6 +195,7 @@ function tick(currentState, settings, now) {
           state: Object.assign({}, st, {
             phase: "overtime",
             overtimeSince: st.endsAt,
+            completedFocusMinutes: s.focusMinutes,
             overtimeReminderLevel: 0}),
           loggedSession: null
         };
@@ -258,7 +268,7 @@ function finish(currentState, settings, now) {
   if (st.phase === "focus") {
     // Session interrupted or finished early/on-time
     const effectiveNow = st.pausedAt !== null ? st.pausedAt : t;
-    const elapsedSec = st.startedAt !== null ? Math.max(0, effectiveNow - st.startedAt) : 0;
+    const elapsedSec = st.startedAt !== null ? Math.max(0, effectiveNow - st.startedAt - st.pausedSeconds) : 0;
     const elapsedMinutes = Math.floor(elapsedSec / 60);
     const isEarly = st.endsAt !== null && effectiveNow < st.endsAt;
     loggedSession = computeLoggedSession(elapsedMinutes, s.minLoggedMinutes, t, isEarly);
@@ -266,7 +276,7 @@ function finish(currentState, settings, now) {
     accumSessions += 1;
   } else if (st.phase === "overtime") {
     // Focus was completed + overtime elapsed
-    const plannedMinutes = s.focusMinutes;
+    const plannedMinutes = st.completedFocusMinutes !== null ? st.completedFocusMinutes : s.focusMinutes;
     const effectiveNow = st.pausedAt !== null ? (st.overtimeSince + (st.pausedRemaining || 0)) : t;
     const overtimeSec = st.overtimeSince !== null ? Math.max(0, effectiveNow - st.overtimeSince) : 0;
     const overtimeMinutes = Math.floor(overtimeSec / 60);
@@ -314,7 +324,7 @@ function skip(currentState, settings, now) {
 
   if (st.phase === "focus") {
     const effectiveNow = st.pausedAt !== null ? st.pausedAt : t;
-    const elapsedSec = st.startedAt !== null ? Math.max(0, effectiveNow - st.startedAt) : 0;
+    const elapsedSec = st.startedAt !== null ? Math.max(0, effectiveNow - st.startedAt - st.pausedSeconds) : 0;
     const elapsedMinutes = Math.floor(elapsedSec / 60);
     const isEarly = st.endsAt !== null && effectiveNow < st.endsAt;
     loggedSession = computeLoggedSession(elapsedMinutes, s.minLoggedMinutes, t, isEarly);
@@ -323,7 +333,7 @@ function skip(currentState, settings, now) {
     const nextState = startBreak(Object.assign({}, st, { focusMinutesSinceLongBreak: accumFocus, sessionsSinceLongBreak: accumSessions }), s, t);
     return { state: nextState, loggedSession: loggedSession };
   } else if (st.phase === "overtime") {
-    const plannedMinutes = s.focusMinutes;
+    const plannedMinutes = st.completedFocusMinutes !== null ? st.completedFocusMinutes : s.focusMinutes;
     const effectiveNow = st.pausedAt !== null ? (st.overtimeSince + (st.pausedRemaining || 0)) : t;
     const overtimeSec = st.overtimeSince !== null ? Math.max(0, effectiveNow - st.overtimeSince) : 0;
     const overtimeMinutes = Math.floor(overtimeSec / 60);

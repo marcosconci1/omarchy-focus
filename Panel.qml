@@ -436,7 +436,10 @@ Item {
         try {
             var parsedState = JSON.parse(raw)
             if (parsedState) {
-                root.timerState = finalizeExpiredOnBoot(Model.normalizeState(parsedState))
+                var loadedState = Model.normalizeState(parsedState)
+                // Crash recovery is a first-load operation, not a reaction to
+                // every shared-state update (including live duration edits).
+                root.timerState = root.stateLoaded ? loadedState : finalizeExpiredOnBoot(loadedState)
                 if (parsedState.lastEffectKey) {
                     root.effectsState = {
                         lastHandledKey: parsedState.lastEffectKey,
@@ -658,7 +661,8 @@ Item {
             oldState.startedAt === newState.startedAt &&
             oldState.endsAt === newState.endsAt &&
             oldState.overtimeSince === newState.overtimeSince &&
-            oldState.pausedAt === newState.pausedAt) {
+            oldState.pausedAt === newState.pausedAt &&
+            oldState.pausedRemaining === newState.pausedRemaining) {
             return
         }
 
@@ -707,6 +711,7 @@ Item {
         watchChanges: true
         atomicWrites: true
         printErrors: false
+        onFileChanged: reload()
         onLoaded: root.applyStateText(text())
         onLoadFailed: {
             root.stateLoaded = true
@@ -763,18 +768,19 @@ Item {
     }
 
     function updateSetting(key, val) {
+        var previousValue = root.settings[key]
         var newSettings = Object.assign({}, root.settings)
         newSettings[key] = val
         root.settings = Model.normalizeSettings(newSettings)
         persistSettings()
-        applyLiveDuration(key)
+        applyLiveDuration(key, previousValue)
     }
 
     // A duration change applies to the RUNNING phase immediately: the
     // session window becomes startedAt + new duration (paused sessions
     // re-derive their remaining time the same way). Other settings changes
     // leave the running clock alone.
-    function applyLiveDuration(key) {
+    function applyLiveDuration(key, previousValue) {
         var st = root.timerState
         if (!st) return
         var phase = st.phase
@@ -783,13 +789,11 @@ Item {
                        : phase === "longBreak" ? "longBreakMinutes" : null
         if (key !== minutesKey) return
         var minutes = root.settings[minutesKey]
-        if (typeof minutes !== "number" || minutes <= 0 || st.startedAt === null) return
-        var windowEnd = st.startedAt + Math.round(minutes * 60)
-        var updated = Object.assign({}, st)
+        if (typeof minutes !== "number" || minutes <= 0 || typeof previousValue !== "number" || st.endsAt === null) return
+        var deltaSeconds = Math.round((minutes - previousValue) * 60)
+        var updated = Object.assign({}, st, { endsAt: st.endsAt + deltaSeconds })
         if (st.pausedAt !== null) {
-            updated.pausedRemaining = Math.max(0, windowEnd - st.pausedAt)
-        } else {
-            updated.endsAt = windowEnd
+            updated.pausedRemaining = Math.max(0, updated.endsAt - st.pausedAt)
         }
         transitionToState(updated, Math.floor(Date.now() / 1000))
     }
@@ -873,6 +877,12 @@ Item {
         } else {
             if (root.settings.allowPause) {
                 targetState = Model.pause(root.timerState, now, root.settings)
+            } else {
+                // The primary button is labelled Finish when pause is off.
+                // Honour that action instead of silently ignoring the click.
+                var finished = Model.finish(root.timerState, root.settings, now)
+                if (finished.loggedSession) recordLoggedSession(finished.loggedSession)
+                targetState = finished.state
             }
         }
         if (targetState) {

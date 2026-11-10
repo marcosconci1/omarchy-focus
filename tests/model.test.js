@@ -206,6 +206,51 @@ describe('Model.js unit tests', () => {
     assert.equal(res.state.focusMinutesSinceLongBreak, 42);
   });
 
+  for (const action of [finish, skip]) {
+    for (const overtimePauseMinutes of [0, 10]) {
+      test(`${action.name} uses settings for legacy overtime after a focus pause and ${overtimePauseMinutes} minutes paused in overtime`, () => {
+        const settings = normalizeSettings({ focusMinutes: 30 });
+        // Legacy timestamps include a ten-minute focus pause; overtime
+        // resumes can shift overtimeSince further without changing endsAt.
+        const legacy = {
+          phase: 'overtime',
+          startedAt: 1000,
+          endsAt: 1000 + (30 + 10) * 60,
+          overtimeSince: 1000 + (30 + 10 + overtimePauseMinutes) * 60,
+          focusMinutesSinceLongBreak: 12,
+          sessionsSinceLongBreak: 2
+        };
+        const now = legacy.overtimeSince + 2 * 60;
+        const result = action(legacy, settings, now);
+        assert.deepEqual(result.loggedSession, { t: now, minutes: 30 + 2 });
+        assert.equal(result.state.focusMinutesSinceLongBreak, 12 + 30 + 2);
+        assert.equal(result.state.sessionsSinceLongBreak, 3);
+        assert.equal(result.state.phase, 'shortBreak');
+        assert.equal(normalizeState(legacy).completedFocusMinutes, null);
+      });
+    }
+
+    test(`${action.name} retains an explicit overtime snapshot after pauses and a settings edit`, () => {
+      const settings = normalizeSettings({ focusMinutes: 30 });
+      let state = startFocus(DEFAULT_STATE, settings, 1000);
+      state = pause(state, 1000 + 10 * 60, settings);
+      state = resume(state, state.pausedAt + 10 * 60);
+      state = tick(state, settings, state.endsAt).state;
+      assert.equal(state.completedFocusMinutes, 30);
+      state = pause(state, state.overtimeSince + 60, settings);
+      state = resume(state, state.pausedAt + 10 * 60);
+      const persisted = JSON.parse(JSON.stringify(state));
+      assert.equal(normalizeState(persisted).completedFocusMinutes, 30);
+      const editedSettings = { ...settings, focusMinutes: 60 };
+      const now = persisted.overtimeSince + 2 * 60;
+      const result = action(persisted, editedSettings, now);
+      assert.deepEqual(result.loggedSession, { t: now, minutes: 30 + 2 });
+      assert.equal(result.state.focusMinutesSinceLongBreak, 30 + 2);
+      assert.equal(result.state.sessionsSinceLongBreak, 1);
+      assert.equal(result.state.phase, 'shortBreak');
+    });
+  }
+
   test('sessions < 5 min not logged', () => {
     const settings = normalizeSettings({ focusMinutes: 30, minLoggedMinutes: 5 });
     let t = 1000;
