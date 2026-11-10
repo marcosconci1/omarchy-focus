@@ -9,6 +9,7 @@ import Quickshell.Wayland
 import "Model.js" as Model
 import "Effects.js" as Effects
 import "copy.js" as Copy
+import "Coordinator.js" as Coordinator
 
 // Popup content item. The shell's PopupCard (hosted by BarWidget.qml)
 // supplies the popup window, chrome, padding and anchoring; this file owns
@@ -348,7 +349,8 @@ Item {
         if (!root.stateLoaded) return
         var now = Math.floor(Date.now() / 1000)
         var tickRes = Model.tick(root.timerState, root.settings, now)
-        if (tickRes.loggedSession) {
+        // Both monitors tick into the same completed session; write it once.
+        if (tickRes.loggedSession && Coordinator.claim("log:" + (root.timerState.startedAt || 0), now, 30)) {
             recordLoggedSession(tickRes.loggedSession)
         }
         if (JSON.stringify(root.timerState) !== JSON.stringify(tickRes.state)) {
@@ -369,27 +371,38 @@ Item {
                 var updated = Object.assign({}, root.timerState)
                 updated.lastNudgedAt = now
                 root.timerState = updated
-                persistState()
-                sendNotification("omarchy-focus", Copy.getRandomNudgeLine())
-                if (root.settings.chime !== false) playChime()
-                if (Effects.shouldPauseSpotifyOnNudge(root.settings)) {
-                    root.pauseSpotify()
+                // Every monitor's instance reaches the deadline in the same
+                // second. Only the first one notifies and persists; the rest
+                // adopt the new deadline locally so they wait a full gap too.
+                // Window: long enough to cover the other monitor's tick, short
+                // enough never to swallow the next reminder of a tiny gap.
+                var nudgeWindow = Math.max(1, Math.min(60, Math.floor(Model.normalizeSettings(root.settings).nudgeGapMinutes * 30)))
+                if (Coordinator.claim("nudge", now, nudgeWindow)) {
+                    persistState()
+                    sendNotification("omarchy-focus", Copy.getRandomNudgeLine())
+                    if (root.settings.chime !== false) playChime()
+                    if (Effects.shouldPauseSpotifyOnNudge(root.settings)) {
+                        root.pauseSpotify()
+                    }
                 }
             }
         }
 
         // Progressive overtime reminder: every overtimeReminderMinutes of
-        // overtime, chime + notification, escalating per level. The level
-        // lives in the persisted state, so both monitor instances dedupe.
+        // overtime, chime + notification, escalating per level. The level is
+        // persisted; the Coordinator claim keeps monitors from both firing it.
         var rem = Model.overtimeReminder(root.timerState, root.settings, now)
         if (rem) {
             var updated = Object.assign({}, root.timerState, { overtimeReminderLevel: rem.level })
             root.timerState = updated
-            persistState()
-            sendNotification("omarchy-focus", Copy.getRandomOvertimeReminderLine(rem.level))
-            if (root.settings.chime !== false) {
-                playChimeTimes(rem.level)
-                console.warn("[omarchy-focus] overtime reminder: level", rem.level, "at", rem.minutes, "min of overtime")
+            var reminderKey = "overtime:" + root.timerState.startedAt + ":" + rem.level
+            if (Coordinator.claim(reminderKey, now, 86400)) {
+                persistState()
+                sendNotification("omarchy-focus", Copy.getRandomOvertimeReminderLine(rem.level))
+                if (root.settings.chime !== false) {
+                    playChimeTimes(rem.level)
+                    console.warn("[omarchy-focus] overtime reminder: level", rem.level, "at", rem.minutes, "min of overtime")
+                }
             }
         }
 
@@ -683,18 +696,28 @@ Item {
         var effRes = Effects.decideEffects(oldState, newState, root.settings, root.effectsState)
         root.effectsState = effRes.nextEffectsState
 
+        // Each monitor's instance ticks into the same transition in the same
+        // second. The first to claim it runs the side effects; the others
+        // only take the new state (their effectsState still follows along).
+        // Idle and ready targets carry no timestamps of their own, so the key
+        // also names the phase being left; the short window only has to span
+        // the gap until the other instance reloads the shared state file.
+        var fromAnchor = oldState ? (oldState.startedAt || oldState.overtimeSince || oldState.endsAt || 0) : 0
+        var leader = Coordinator.claim("transition:" + Effects.getTransitionKey(oldState, newState) + "<-" + fromAnchor, t, 30)
+
         // Execute side effects once
-        if (effRes.wanted.length > 0 || effRes.restore.length > 0) {
+        if (leader && (effRes.wanted.length > 0 || effRes.restore.length > 0)) {
             executeEffects(effRes)
         }
 
-        // Confetti on reached-zero completed focus block
+        // Confetti on reached-zero completed focus block. A local visual in
+        // this monitor's own panel, not a shared side effect: never claimed.
         if (root.settings.confetti && Effects.isFocusEndAtZero(oldState, newState)) {
             confettiOverlay.trigger()
         }
 
         // Notification on phase end
-        if (Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")) {
+        if (leader && Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")) {
             sendNotification("omarchy-focus", Copy.getRandomPhaseEndLine())
         }
 

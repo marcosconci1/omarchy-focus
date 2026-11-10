@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as Model from '../Model.js';
 import * as Effects from '../Effects.js';
 import * as Copy from '../copy.js';
+import { loadCoordinator } from './support/coordinator.js';
 
 const panel = readFileSync(new URL('../Panel.qml', import.meta.url), 'utf8');
 function qmlFunction(name) {
@@ -25,7 +26,7 @@ function runtime(state, settings, time = 1600) {
     logEntries: [],
     persistState() { writes.push(JSON.parse(JSON.stringify(root.timerState))); }
   };
-  const context = vm.createContext({ root, Model, Effects, Copy, console,
+  const context = vm.createContext({ root, Coordinator: loadCoordinator(), Model, Effects, Copy, console,
     Date: { now: () => now * 1000 },
     persistState: root.persistState,
     recordLoggedSession(entry) { logs.push(entry); },

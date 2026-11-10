@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as Model from '../Model.js';
 import * as Effects from '../Effects.js';
 import * as Copy from '../copy.js';
+import { loadCoordinator } from './support/coordinator.js';
 const { shouldNudge } = Model;
 
 // Exercise the actual QML scheduling functions, not a second implementation.
@@ -27,7 +28,7 @@ function runtime() {
     pauseSpotify() { events.push('pause'); }
   };
   const context = vm.createContext({
-    root, Model, Effects, Copy, console,
+    root, Coordinator: loadCoordinator(), Model, Effects, Copy, console,
     Date: { now: () => now * 1000 },
     persistState: root.persistState,
     recordLoggedSession() { throw new Error('unexpected session'); },
