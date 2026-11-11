@@ -82,7 +82,8 @@ function monitor(name, clock, coordinator, out, state, settings) {
     commandScriptPath: SCRIPT_PATH,
     chimeFilePath: '/plugin/assets/sounds/soft-focus-cue.wav',
     remainingSeconds: 0,
-    pauseSpotify() {}
+    pauseSpotify() {},
+    celebrationRequested() {}
   };
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: coordinator, console: { warn() {}, log() {} },

@@ -16,7 +16,7 @@ A pomodoro timer for the Omarchy bar with a weekly heatmap panel. Glanceable, ca
   - Chime: Plays an audible phase-completion chime (`freedesktop complete.oga`) exempt from DND muting.
   - Multi-Monitor Coordination: Synchronized via state file so side effects trigger exactly once across multi-head setups.
 - **Kind Nudges**: Sends gentle, guilt-free reminders when the workstation has been idle past the configured gap.
-- **Celebratory Confetti**: Brief, calm visual celebration inside the panel when finishing a focus block.
+- **Celebratory Confetti**: Brief, click-through confetti across the screen when completing a focus block or logging it with Finish, even with the popup closed. Preview it from Settings → Show confetti.
 
 ## Install
 
@@ -61,7 +61,7 @@ Settings can be customized directly in the panel's settings view or configured i
 | `autoDnd` | `true` | Automatically toggles Do Not Disturb during focus blocks and restores after. |
 | `pauseSpotifyOnFocusEnd` | `true` | Pauses Spotify playback via MPRIS when focus session ends. |
 | `chime` | `true` | Plays a completion chime sound when a countdown reaches zero. |
-| `confetti` | `true` | Triggers a calm, brief confetti animation in the panel upon completing focus. |
+| `confetti` | `true` | Shows a brief, click-through desktop celebration upon completing focus. Includes a Preview button. |
 | `nudge` | `true` | Enables gentle, friendly reminders when idle past the nudge gap. |
 | `nudgeGapMinutes` | `90` | Inactive minutes before sending a gentle nudge notification. |
 | `minLoggedMinutes` | `5` | Minimum focus duration needed to record a session to history. |
@@ -127,6 +127,10 @@ To remove stored runtime state and session history files:
 ```bash
 rm -f ~/.local/state/omarchy/omarchy-focus.json ~/.local/state/omarchy/omarchy-focus-log.jsonl
 ```
+
+## Third-party effect
+
+The bundled QML canvas-confetti effect comes from `MeldStudio/canvas-confetti-qml` and is licensed under ISC, separately from this project. Its pinned revision, original license, and source details are in `vendor/`. No runtime downloads or extra packages are required.
 
 ## License
 

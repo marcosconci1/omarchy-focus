@@ -96,6 +96,7 @@ Item {
     // Injected by BarWidget.qml along with hostWidget — the shell owns the
     // settings source of truth (manifest defaults + bar layout entry).
     property var hostWidget: null
+    signal celebrationRequested(string sessionKey)
 
     // Paths (HOME-based so the plugin is machine-portable; "~" literals are
     // never expanded by the QML engine)
@@ -868,10 +869,10 @@ Item {
         var phaseEnd = !endedEarly && Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")
 
         // Confetti when a complete session is saved: a natural end or Finish
-        // from overtime. A partial session (ended early) is not celebrated.
-        // A local visual in this monitor's own panel, not a shared effect.
+        // from overtime. It plays on this monitor's own overlay (BarWidget),
+        // keyed by session so it shows once even if both paths ask for it.
         if (root.settings.confetti && saved && !saved.partial) {
-            confettiOverlay.trigger()
+            root.celebrationRequested(String(oldState.startedAt))
         }
 
         // Natural phase ends get their toast (with today's progress when a
@@ -1686,7 +1687,20 @@ Item {
                 SettingRow {
                     label: "Show confetti"
                     helper: "A small celebration each time you finish a session."
-                    ToggleSwitch { checked: root.settings.confetti; onToggled: (st) => root.updateSetting("confetti", st) }
+                    Row {
+                        spacing: 8
+                        Chip {
+                            label: "Preview"
+                            enabled: root.settings.confetti
+                            opacity: enabled ? 1.0 : 0.4
+                            onPicked: root.celebrationRequested("preview-" + Date.now())
+                        }
+                        ToggleSwitch {
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: root.settings.confetti
+                            onToggled: (st) => root.updateSetting("confetti", st)
+                        }
+                    }
                 }
 
                 Divider {}
@@ -1745,90 +1759,4 @@ Item {
         }
     }
 
-    // Confetti Celebratory Overlay (light & calm, under 2 seconds)
-    Item {
-        id: confettiOverlay
-        anchors.fill: parent
-        visible: opacity > 0
-        opacity: 0
-        z: 999
-        clip: true
-        enabled: false
-
-        function trigger() {
-            for (var i = 0; i < confettiRepeater.count; i++) {
-                var item = confettiRepeater.itemAt(i)
-                if (item) item.resetAndStart()
-            }
-            fadeAnim.restart()
-        }
-
-        NumberAnimation {
-            id: fadeAnim
-            target: confettiOverlay
-            property: "opacity"
-            from: 1.0
-            to: 0.0
-            duration: 1600
-            easing.type: Easing.InQuad
-        }
-
-        Repeater {
-            id: confettiRepeater
-            model: 20
-            delegate: Rectangle {
-                id: piece
-                width: (index % 3 === 0) ? 6 : 8
-                height: (index % 2 === 0) ? 6 : 10
-                radius: (index % 4 === 0) ? 3 : 1
-                color: {
-                    var colors = [Commons.Color.accent, Commons.Color.foreground, Commons.Color.muted, "#e0af68", "#7aa2f7", "#9ece6a"]
-                    return colors[index % colors.length]
-                }
-                opacity: 0.85
-
-                property real startX: 20 + ((index * 37) % 310)
-                property real startY: -10 - ((index * 13) % 40)
-                property real endX: startX + (((index % 2 === 0) ? 1 : -1) * (15 + (index * 7) % 30))
-                property real endY: 200 + (index * 17) % 150
-
-                x: startX
-                y: startY
-                rotation: (index * 45) % 360
-
-                function resetAndStart() {
-                    piece.x = piece.startX
-                    piece.y = piece.startY
-                    piece.rotation = (index * 45) % 360
-                    fallAnim.restart()
-                }
-
-                ParallelAnimation {
-                    id: fallAnim
-                    NumberAnimation {
-                        target: piece
-                        property: "y"
-                        from: piece.startY
-                        to: piece.endY
-                        duration: 1200 + (index * 25) % 350
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: piece
-                        property: "x"
-                        from: piece.startX
-                        to: piece.endX
-                        duration: 1200 + (index * 25) % 350
-                    }
-                    NumberAnimation {
-                        target: piece
-                        property: "rotation"
-                        from: piece.rotation
-                        to: piece.rotation + 180 + (index * 40)
-                        duration: 1400
-                    }
-                }
-            }
-        }
-    }
 }

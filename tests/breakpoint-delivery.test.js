@@ -48,7 +48,8 @@ function harness(state, settings, now) {
     commandScriptPath: '/plugin/bin/focus-command.sh', chimeFilePath: '/plugin/cue.wav',
     remainingSeconds: 0, overtimeStage: 0, pendingSavedSession: null, heatmapCounts: [], logText: '',
     atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, awayAfterSeconds: 300,
-    pauseSpotify() { out.push('pause'); }
+    pauseSpotify() { out.push('pause'); },
+    celebrationRequested() {}
   };
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: loadCoordinator(), console: { warn() {}, log() {} },

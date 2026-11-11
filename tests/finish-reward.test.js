@@ -54,7 +54,8 @@ function harness(state, settings, now, log) {
     logEntries: (log || []).slice(), stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true, lastCommandId: '',
     commandScriptPath: '/plugin/bin/focus-command.sh', chimeFilePath: '/plugin/cue.wav',
     remainingSeconds: 0, pendingSavedSession: null, heatmapCounts: [], logText: '',
-    pauseSpotify() {}
+    pauseSpotify() {},
+    celebrationRequested() { out.push('confetti'); }
   };
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: loadCoordinator(), console: { warn() {}, log() {} },

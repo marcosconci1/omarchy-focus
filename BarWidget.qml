@@ -147,6 +147,19 @@ BarWidget {
         }
     }
 
+    // Independent layer surface: closing the timer popup must not hide confetti.
+    ConfettiOverlay {
+        id: celebrationWindow
+        screen: panelCard.screen
+    }
+
+    Connections {
+        target: panelLoader.item
+        function onCelebrationRequested(sessionKey) {
+            celebrationWindow.celebrate(sessionKey)
+        }
+    }
+
     // Popup panel — shell-owned layer surface anchored under the chip.
     // IPC: the bar host registers the io.github.marcosconci.omarchy-focus
     // target automatically for widgets exposing open/close/opened (see

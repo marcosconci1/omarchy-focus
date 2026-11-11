@@ -30,7 +30,8 @@ function monitor(name, clock, coordinator, events, initialState, settings) {
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
     logEntries: [], stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true,
     persistState() {},
-    pauseSpotify() { events.push(name + ':pause'); }
+    pauseSpotify() { events.push(name + ':pause'); },
+    celebrationRequested() { events.push(name + ':confetti'); }
   };
   const context = vm.createContext({
     root, Model, Effects, Copy, console, Coordinator: coordinator,
