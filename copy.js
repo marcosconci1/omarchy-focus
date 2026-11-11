@@ -200,11 +200,13 @@ function formatToday(totals) {
 
 // Reward for saving a session from Finish (or Skip). Praise varies; it is
 // never conditional on doing "enough", and never mentions losing anything.
-function getSavedNotification(minutes, totals, pick) {
+// A partial session (ended before 0:00) is saved and acknowledged, not
+// celebrated.
+function getSavedNotification(minutes, totals, pick, partial) {
   const praise = ["Nice work ✨", "Locked in 🔒", "That's how it's done 💪", "Another one in the bag 🎯", "Well focused 🌟"];
   const index = typeof pick === "number" ? Math.abs(pick) % praise.length : Math.floor(Math.random() * praise.length);
   return {
-    title: "🎉 Saved " + Math.max(0, Math.round(minutes || 0)) + " min",
+    title: (partial ? "✅" : "🎉") + " Saved " + Math.max(0, Math.round(minutes || 0)) + " min",
     body: praise[index] + " " + formatToday(totals),
     urgency: "normal",
     expireMs: 12000,

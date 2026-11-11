@@ -862,11 +862,15 @@ Item {
         var saved = root.pendingSavedSession
         root.pendingSavedSession = null
         var totals = saved ? Model.dayTotals(root.logEntries, t) : null
-        var phaseEnd = Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")
+        // A focus ended early by Finish or Skip is not a natural phase end: it
+        // gets the (quiet) saved toast, not "block banked, enjoy the break".
+        var endedEarly = oldState && oldState.phase === "focus" && oldState.endsAt !== null && t < oldState.endsAt
+        var phaseEnd = !endedEarly && Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")
 
-        // Confetti whenever a session is saved: natural end, Finish or Skip.
+        // Confetti when a complete session is saved: a natural end or Finish
+        // from overtime. A partial session (ended early) is not celebrated.
         // A local visual in this monitor's own panel, not a shared effect.
-        if (root.settings.confetti && saved) {
+        if (root.settings.confetti && saved && !saved.partial) {
             confettiOverlay.trigger()
         }
 
@@ -879,7 +883,7 @@ Item {
         if (leader && phaseEnd) {
             phaseEndNotification(oldState, newState, totals)
         } else if (leader && saved) {
-            var reward = Copy.getSavedNotification(saved.minutes, totals)
+            var reward = Copy.getSavedNotification(saved.minutes, totals, undefined, saved.partial === true)
             reward.replaceId = overtimeCard
             sendNotificationSpec(reward)
             if (root.settings.chime !== false) playChime()

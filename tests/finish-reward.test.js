@@ -110,3 +110,31 @@ test('resetting or ending a too-short focus does not celebrate', () => {
   assert.ok(!notifications(h.out).some(n => n.includes('🎉')), notifications(h.out).join('\n'));
   assert.ok(!h.out.includes('confetti'));
 });
+
+test('finishing early saves the session quietly: no confetti, no party emoji', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', chime: true, confetti: true, minLoggedMinutes: 5 };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  const h = harness(start, settings, at(10, 9, 20), []);
+  h.context.handleCommand('finish', at(10, 9, 20));
+  const sent = notifications(h.out);
+  assert.ok(sent.some(n => n.includes("'✅ Saved 20 min'")), sent.join('\n'));
+  assert.ok(!sent.some(n => n.includes('🎉')), sent.join('\n'));
+  assert.ok(!h.out.includes('confetti'), 'a partial session is not celebrated');
+});
+
+test('skipping a focus early is partial too: no confetti', () => {
+  const settings = { focusMinutes: 30, shortBreakMinutes: 10, endOfFocus: 'overtime', confetti: true, minLoggedMinutes: 5 };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  const h = harness(start, settings, at(10, 9, 12), []);
+  const res = Model.skip(h.root.timerState, settings, at(10, 9, 12));
+  assert.equal(res.loggedSession.partial, true);
+  h.context.recordLoggedSession(res.loggedSession);
+  h.root.transitionToState(res.state, at(10, 9, 12));
+  assert.ok(!h.out.includes('confetti'));
+});
+
+test('Copy marks partial saves without celebrating', () => {
+  const totals = { minutes: 20, sessions: 1, bestThisWeek: false, firstToday: true };
+  assert.equal(Copy.getSavedNotification(20, totals, 0, true).title, '✅ Saved 20 min');
+  assert.equal(Copy.getSavedNotification(20, totals, 0).title, '🎉 Saved 20 min');
+});
