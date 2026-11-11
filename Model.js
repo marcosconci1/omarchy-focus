@@ -75,6 +75,7 @@ function normalizeState(raw) {
     overtimeSnoozeUntil: typeof src.overtimeSnoozeUntil === "number" ? src.overtimeSnoozeUntil : null,
     overtimeSnoozes: typeof src.overtimeSnoozes === "number" && src.overtimeSnoozes >= 0 ? src.overtimeSnoozes : 0,
     awaySince: typeof src.awaySince === "number" ? src.awaySince : null,
+    reminderToastId: typeof src.reminderToastId === "number" ? src.reminderToastId : null,
     focusMinutesSinceLongBreak: typeof src.focusMinutesSinceLongBreak === "number" ? src.focusMinutesSinceLongBreak : 0,
     sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0
   };
@@ -96,7 +97,8 @@ function startFocus(currentState, settings, now) {
     overtimeSince: null,
     completedFocusMinutes: null,
     overtimeSnoozeUntil: null,
-    overtimeSnoozes: 0});
+    overtimeSnoozes: 0,
+    reminderToastId: null});
 }
 
 function startBreak(currentState, settings, now) {

@@ -455,7 +455,7 @@ Item {
                     : Model.normalizeSettings(root.settings).focusMinutes
                 var reminder = Copy.getOvertimeReminder(rem.level, rem.minutes, completed + rem.minutes)
                 reminder.actions = Model.snoozesLeft(root.timerState) > 0 ? ["finish", "snooze"] : ["finish"]
-                sendNotificationSpec(reminder)
+                sendOvertimeCard(reminder)
                 if (root.settings.chime !== false) {
                     playChimeTimes(rem.level)
                     console.warn("[omarchy-focus] overtime reminder: level", rem.level, "at", rem.minutes, "min of overtime")
@@ -657,32 +657,41 @@ Item {
         return "'" + String(text).replace(/'/g, "'\\''") + "'"
     }
 
-    // Toast buttons run bin/focus-command.sh <request> as plain argv (no
-    // shell), so the request words come only from Copy.ACTION_LABELS keys.
-    function notificationActionArgs(actions) {
+    // Toast buttons run bin/focus-command.sh <request> [session] as plain
+    // argv (no shell), so the request words come only from Copy.ACTION_LABELS
+    // keys. Requests that act on a session carry its startedAt: a card left
+    // over from an earlier session can then never finish or snooze a newer one.
+    function notificationActionArgs(actions, session) {
         var args = ""
         var list = actions || []
         for (var i = 0; i < list.length; i++) {
-            var label = Copy.ACTION_LABELS[list[i]]
-            if (!label) continue
-            args += " --action " + shellQuote(label) + " sh " + shellQuote(root.commandScriptPath) + " " + list[i]
+            var key = list[i]
+            if (!Object.prototype.hasOwnProperty.call(Copy.ACTION_LABELS, key)) continue
+            var scoped = key === "finish" || key === "snooze" || key === "finish-away"
+            args += " --action " + shellQuote(Copy.ACTION_LABELS[key]) + " sh " + shellQuote(root.commandScriptPath) + " " + key
+            if (scoped && typeof session === "number" && session > 0) args += " " + Math.round(session)
         }
         return args
     }
 
-    // options: { urgency: "low"|"normal"|"critical", expireMs, actions }.
-    // Defaults to a short low-urgency toast; the shell keeps normal ones up to
-    // 30 s and critical ones until dismissed. Buttons only exist in the
-    // Omarchy sender; the notify-send fallback shows the text alone.
+    // options: { urgency: "low"|"normal"|"critical", expireMs, actions,
+    // session, replaceId, track }. Defaults to a short low-urgency toast; the
+    // shell keeps normal ones up to 30 s and critical ones until dismissed.
+    // replaceId updates an existing card in place; track runs the send through
+    // toastProc so the card id can be kept (recordReminderToastId). Buttons
+    // only exist in the Omarchy sender; notify-send shows the text alone.
     function sendNotification(title, message, options) {
         var opts = options || {}
         var urgency = opts.urgency === "normal" || opts.urgency === "critical" ? opts.urgency : "low"
         var expire = urgency !== "critical" && opts.expireMs > 0 ? " -t " + Math.round(opts.expireMs) : ""
+        var replace = typeof opts.replaceId === "number" && opts.replaceId > 0 ? " -r " + Math.round(opts.replaceId) : ""
+        var track = opts.track === true && !toastProc.running
         var cleanTitle = Effects.sanitizeNotifyText(title || "omarchy-focus") || "omarchy-focus"
         var cleanMsg = Effects.sanitizeNotifyText(message || "")
         var texts = " " + shellQuote(cleanTitle) + " " + shellQuote(cleanMsg)
         var cmd = "if command -v omarchy-notification-send >/dev/null 2>&1; then " +
-                  "omarchy-notification-send --app-name 'Focus' -u " + urgency + expire + texts + notificationActionArgs(opts.actions) + "; " +
+                  "omarchy-notification-send" + (track ? " -p" : "") + replace + " --app-name 'Focus' -u " + urgency + expire + texts +
+                  notificationActionArgs(opts.actions, opts.session) + "; " +
                   "elif command -v notify-send >/dev/null 2>&1; then " +
                   "notify-send -a 'Focus' -u " + urgency + expire + texts + "; " +
                   "fi"
@@ -691,11 +700,42 @@ Item {
         } else {
             console.warn("[omarchy-focus] notify: enqueued (" + urgency + ") | title:", cleanTitle)
         }
-        runShellCommand(cmd)
+        if (track) {
+            toastProc.command = ["/bin/sh", "-c", cmd]
+            toastProc.running = true
+        } else {
+            runShellCommand(cmd)
+        }
     }
 
     function sendNotificationSpec(spec) {
-        if (spec) sendNotification(spec.title, spec.body, spec)
+        if (!spec) return
+        if (spec.session === undefined) spec.session = root.timerState ? root.timerState.startedAt : null
+        sendNotification(spec.title, spec.body, spec)
+    }
+
+    // Overtime keeps ONE card: focus-complete, every reminder and the welcome
+    // back replace it in place, and leaving overtime turns it into the next
+    // message, so stale critical cards with Finish buttons never pile up.
+    function sendOvertimeCard(spec) {
+        if (!spec) return
+        spec.track = true
+        if (root.timerState && typeof root.timerState.reminderToastId === "number") spec.replaceId = root.timerState.reminderToastId
+        sendNotificationSpec(spec)
+    }
+
+    function recordReminderToastId(text) {
+        var id = parseInt(String(text || "").trim(), 10)
+        if (!(id > 0) || !root.timerState || root.timerState.phase !== "overtime") return
+        if (root.timerState.reminderToastId === id) return
+        root.timerState = Object.assign({}, root.timerState, { reminderToastId: id })
+        persistState()
+    }
+
+    Process {
+        id: toastProc
+        stdout: StdioCollector { id: toastOut; waitForEnd: true }
+        onExited: root.recordReminderToastId(toastOut.text)
     }
 
     function phaseEndNotification(oldState, newState, totals) {
@@ -705,7 +745,10 @@ Item {
         var spec = Copy.getPhaseEndNotification(oldState ? oldState.phase : "idle", newState.phase,
             { focusMinutes: focusMinutes, breakMinutes: breakMinutes })
         if (spec && totals && totals.sessions > 0) spec.body += " — " + Copy.formatToday(totals)
-        sendNotificationSpec(spec)
+        if (!spec) return
+        spec.session = newState.startedAt || (oldState ? oldState.startedAt : null)
+        if (newState.phase === "overtime") sendOvertimeCard(spec)
+        else sendNotificationSpec(spec)
     }
 
     function setSystemDnd(on) {
@@ -829,11 +872,19 @@ Item {
 
         // Natural phase ends get their toast (with today's progress when a
         // session was saved); a Finish gets the reward toast and success cue.
+        // Leaving overtime turns the overtime card into that message (or a
+        // brief "closed" note), so its old buttons disappear.
+        var overtimeCard = oldState && oldState.phase === "overtime" && newState.phase !== "overtime"
+            && typeof oldState.reminderToastId === "number" ? oldState.reminderToastId : null
         if (leader && phaseEnd) {
             phaseEndNotification(oldState, newState, totals)
         } else if (leader && saved) {
-            sendNotificationSpec(Copy.getSavedNotification(saved.minutes, totals))
+            var reward = Copy.getSavedNotification(saved.minutes, totals)
+            reward.replaceId = overtimeCard
+            sendNotificationSpec(reward)
             if (root.settings.chime !== false) playChime()
+        } else if (leader && overtimeCard) {
+            sendNotification("✅ Overtime closed", "", { urgency: "low", replaceId: overtimeCard })
         }
 
         // Track lastFocusAt for nudge calculations
@@ -841,6 +892,9 @@ Item {
         if ((oldState && oldState.phase === "focus") || stateToSave.phase === "focus") {
             stateToSave.lastFocusAt = t
         }
+
+        // The overtime card belongs to overtime.
+        if (stateToSave.phase !== "overtime") stateToSave.reminderToastId = null
 
         // Multi-monitor coordination: record transition key in state file so second instance never double-applies
         if (effRes.nextEffectsState && effRes.nextEffectsState.lastHandledKey) {
@@ -1078,12 +1132,14 @@ Item {
         var now = Math.floor(Date.now() / 1000)
         if (Math.abs(now - req.t) > 120) return          // left over from before a restart
         if (!Coordinator.claim("command:" + req.id, now, 3600)) return
-        handleCommand(req.action, now)
+        handleCommand(req.action, now, req.session)
     }
 
-    function handleCommand(action, now) {
+    function handleCommand(action, now, session) {
         var st = root.timerState
         var target = null
+        // A button from an earlier session's card: never touch this one.
+        if (typeof session === "number" && session > 0 && session !== st.startedAt) return
         if (action === "finish" && (st.phase === "overtime" || st.phase === "focus")) {
             var res = Model.finish(st, root.settings, now)
             if (res.loggedSession) recordLoggedSession(res.loggedSession)
@@ -1136,7 +1192,7 @@ Item {
         // Keep the away time pending for the "Save until I left" button.
         root.timerState = Object.assign({}, root.timerState, { awaySince: leftAt })
         persistState()
-        sendNotificationSpec(welcome)
+        sendOvertimeCard(welcome)
         if (root.settings.chime !== false) playChime()
     }
 

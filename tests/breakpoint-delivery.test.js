@@ -57,7 +57,8 @@ function harness(state, settings, now) {
     confettiOverlay: { trigger() {} },
     runShellCommand(command) { out.push(command); }
   });
-  for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'phaseEndNotification',
+  context.toastProc = { command: [], get running() { return false }, set running(v) { if (v) context.runShellCommand(this.command[2]); } };
+  for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification',
     'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'recordLoggedSession', 'transitionToState', 'updateClock',
     'handleCommand', 'applyCommandText', 'handleAwayChange']) {
     vm.runInContext(qmlFunction(fn), context);

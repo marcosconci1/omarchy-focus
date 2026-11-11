@@ -88,12 +88,13 @@ function monitor(name, clock, coordinator, out, state, settings) {
     root, Model, Effects, Copy, Coordinator: coordinator, console: { warn() {}, log() {} },
     Date: { now: () => clock.now * 1000 },
     persistState() { out.push(name + ':persist'); },
-    recordLoggedSession(entry) { out.push(name + ':logged:' + entry.minutes); },
+    recordLoggedSession(entry) { out.push(name + ':logged:' + entry.minutes); root.pendingSavedSession = entry; },
     executeEffects() {},
     confettiOverlay: { trigger() {} },
     runShellCommand(command) { out.push(name + ':shell:' + command); }
   });
-  for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'chimePlaybackCommand', 'playChime',
+  context.toastProc = { command: [], get running() { return false }, set running(v) { if (v) context.runShellCommand(this.command[2]); } };
+  for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'chimePlaybackCommand', 'playChime',
     'playChimeTimes', 'phaseEndNotification', 'transitionToState', 'updateClock', 'handleCommand', 'applyCommandText']) {
     vm.runInContext(qmlFunction(fn), context);
   }
@@ -240,4 +241,67 @@ test('omarchy-notification-send turns the generated command into D-Bus actions',
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- review fixes: requests are scoped to their session; one overtime card ----
+
+test('focus-command.sh carries an optional session and rejects malformed ones', () => {
+  const home = mkdtempSync(join(tmpdir(), 'focus-command-session-'));
+  try {
+    const run = (...args) => spawnSync('sh', [script, ...args], { encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH } });
+    const file = join(home, '.local/state/omarchy/omarchy-focus-command.json');
+    assert.equal(run('finish', '1794333193').status, 0);
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).session, 1794333193);
+    assert.equal(run('snooze').status, 0);
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).session, null);
+    for (const bad of ['12x', '0123', '', '1;rm']) assert.equal(run('finish', bad).status, 2, bad);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a button from an earlier session never finishes the current one', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime' };
+  const st = overtimeState(settings);
+  const s = setup(st, settings, 2800 + 600);
+  s.a.applyCommandText(JSON.stringify({ action: 'finish', session: st.startedAt - 1, t: 2800 + 600, id: 'old-card' }));
+  assert.equal(s.a.root.timerState.phase, 'overtime', 'stale card ignored');
+  s.a.applyCommandText(JSON.stringify({ action: 'finish', session: st.startedAt, t: 2800 + 600, id: 'this-card' }));
+  assert.equal(s.a.root.timerState.phase, 'shortBreak');
+  // A keybinding has no session and always means "this one".
+  const k = setup(st, settings, 2800 + 600);
+  k.a.applyCommandText(JSON.stringify({ action: 'finish', session: null, t: 2800 + 600, id: 'key' }));
+  assert.equal(k.a.root.timerState.phase, 'shortBreak');
+});
+
+test('buttons that act on a session carry its start; start buttons do not', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5 };
+  const st = overtimeState(settings);
+  const s = setup(st, settings, 2800 + 300);
+  s.a.updateClock();
+  const reminder = s.out.find(e => e.includes('omarchy-notification-send'));
+  assert.ok(reminder.includes(`focus-command.sh' finish ${st.startedAt}`), reminder);
+  assert.ok(reminder.includes(`focus-command.sh' snooze ${st.startedAt}`), reminder);
+  const idle = setup({ phase: 'idle', lastNudgedAt: 1000 }, { nudgeGapMinutes: 45, chime: false }, 1000 + 45 * 60);
+  idle.a.updateClock();
+  assert.match(idle.out.find(e => e.includes('omarchy-notification-send')), /focus-command\.sh' start-focus(;| --action|$)/);
+});
+
+test('overtime keeps one card: reminders replace it and Finish turns it into the reward', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5, chime: false };
+  const s = setup(overtimeState(settings), settings, 2800 + 300);
+  s.a.updateClock();
+  const first = s.out.find(e => e.includes('omarchy-notification-send'));
+  assert.match(first, /omarchy-notification-send -p --app-name/);
+  s.a.recordReminderToastId('53\n');
+  assert.equal(s.a.root.timerState.reminderToastId, 53);
+  s.out.length = 0;
+  s.clock.now = 2800 + 600;
+  s.a.updateClock();
+  assert.match(s.out.find(e => e.includes('omarchy-notification-send')), /omarchy-notification-send -p -r 53 --app-name/);
+  s.out.length = 0;
+  s.a.handleCommand('finish', 2800 + 610);
+  const reward = s.out.find(e => e.includes('🎉 Saved'));
+  assert.match(reward, /omarchy-notification-send -r 53 --app-name 'Focus' -u normal/);
+  assert.equal(s.a.root.timerState.reminderToastId, null, 'the card id ends with overtime');
 });

@@ -36,7 +36,7 @@ function runtime() {
     sendNotification() { events.push('notification'); },
     playChime() { events.push('chime'); }
   });
-  for (const name of ['sendNotificationSpec', 'phaseEndNotification', 'seedNudgeOnBoot', 'transitionToState', 'updateClock']) {
+  for (const name of ['sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification', 'seedNudgeOnBoot', 'transitionToState', 'updateClock']) {
     vm.runInContext(qmlFunction(name), context);
     root[name] = context[name];
   }
