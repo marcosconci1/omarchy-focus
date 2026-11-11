@@ -657,16 +657,25 @@ Item {
     // Progressive chime for overtime reminders: the longer the overtime
     // runs, the more chimes play per reminder (capped at three).
     // Use the bundled, approved musical cue in every audio backend.
-    function chimePlaybackCommand() {
+    // Cue loudness per level. mpv and PulseAudio map stream volume
+    // cubically, so the old --volume=20 was -42 dB and left the soft cue at
+    // about -58 dBFS: inaudible. Level 1 plays the file as mastered (gentler
+    // than the old ding); overtime levels 2 and 3 add about +3.6 and +6.8 dB.
+    // pw-play takes a linear factor, hence the cube. Never touches system volume.
+    function chimePlaybackCommand(level) {
+        var percents = [100, 115, 130]
+        var percent = percents[Math.max(1, Math.min(3, level || 1)) - 1]
+        var linear = Math.round(Math.pow(percent / 100, 3) * 100) / 100
         var sound = "'" + root.chimeFilePath.replace(/'/g, "'\\''") + "'"
-        return "if command -v mpv >/dev/null 2>&1; then mpv --really-quiet --volume=20 " + sound +
-            "; elif command -v paplay >/dev/null 2>&1; then paplay --volume=13107 " + sound +
-            "; elif command -v pw-play >/dev/null 2>&1; then pw-play --volume=0.2 " + sound + "; fi"
+        return "if command -v mpv >/dev/null 2>&1; then mpv --really-quiet --no-video --volume-max=130 --volume=" + percent + " " + sound +
+            "; elif command -v paplay >/dev/null 2>&1; then paplay --volume=" + Math.round(65536 * percent / 100) + " " + sound +
+            "; elif command -v pw-play >/dev/null 2>&1; then pw-play --volume=" + linear + " " + sound + "; fi"
     }
 
+    // Overtime reminders: level N plays N times (capped at 3), each louder.
     function playChimeTimes(times) {
         var n = Math.max(1, Math.min(3, times || 1))
-        var play = chimePlaybackCommand()
+        var play = chimePlaybackCommand(n)
         var cmd = ""
         for (var i = 0; i < n; i++) cmd += (i > 0 ? "sleep 0.7; " : "") + play + "; "
         runShellCommand(cmd)
@@ -674,7 +683,7 @@ Item {
 
     // Do not block notification delivery or music controls while the cue plays.
     function playChime() {
-        runShellCommand("(" + chimePlaybackCommand() + ") &")
+        runShellCommand("(" + chimePlaybackCommand(1) + ") &")
     }
 
     function transitionToState(newState, now) {
