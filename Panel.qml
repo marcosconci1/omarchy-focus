@@ -893,7 +893,15 @@ Item {
             stateToSave.lastFocusAt = t
         }
 
-        // The overtime card belongs to overtime.
+        // Presence and the overtime card belong to one session. Anything that
+        // ends it (Finish, Skip, Reset, a natural end) drops them; a session
+        // that starts while the user is already away is marked away now.
+        var sameSession = oldState && stateToSave.startedAt === oldState.startedAt
+            && (stateToSave.phase === "focus" || stateToSave.phase === "overtime")
+        if (!sameSession) {
+            var running = stateToSave.phase === "focus" || stateToSave.phase === "overtime"
+            stateToSave.awaySince = root.away && running ? t : null
+        }
         if (stateToSave.phase !== "overtime") stateToSave.reminderToastId = null
 
         // Multi-monitor coordination: record transition key in state file so second instance never double-applies
@@ -1189,8 +1197,12 @@ Item {
         var honest = Model.finish(st, root.settings, now, leftAt)
         if (!all.loggedSession || !honest.loggedSession) return
         var welcome = Copy.getWelcomeBackNotification((now - leftAt) / 60, all.loggedSession.minutes, honest.loggedSession.minutes)
-        // Keep the away time pending for the "Save until I left" button.
-        root.timerState = Object.assign({}, root.timerState, { awaySince: leftAt })
+        // Keep the away time pending for the "Save until I left" button, and
+        // count the reminders missed while away as handled: the welcome is the
+        // one prompt on return, not followed by a catch-up critical reminder.
+        var missed = Model.overtimeReminder(st, root.settings, now)
+        root.timerState = Object.assign({}, root.timerState, { awaySince: leftAt },
+            missed ? { overtimeReminderLevel: missed.level } : {})
         persistState()
         sendOvertimeCard(welcome)
         if (root.settings.chime !== false) playChime()

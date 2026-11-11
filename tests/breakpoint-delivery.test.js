@@ -135,3 +135,54 @@ test('a short absence or one outside overtime does not trigger a welcome', () =>
   assert.deepEqual(toasts(h.out), []);
   assert.equal(h.root.timerState.awaySince, null);
 });
+
+// ---- review fixes: absence belongs to one session; one prompt on return ----
+
+function welcomedBack() {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5, chime: false, minLoggedMinutes: 5 };
+  const overtime = Model.tick(Model.startFocus(Model.DEFAULT_STATE, settings, 1000), settings, 2800).state;
+  const h = harness(overtime, settings, 2800 + 900);
+  h.root.away = true;
+  h.context.handleAwayChange(true);
+  h.root.away = false;
+  h.at(2800 + 1800);
+  h.context.handleAwayChange(false);
+  return { h, settings };
+}
+
+test('ending a session any other way drops its absence; the next session starts clean', () => {
+  const { h, settings } = welcomedBack();
+  assert.equal(h.root.timerState.awaySince, 2800 + 600);
+  // The panel's own Finish (startOrPause): Model.finish + transition.
+  const res = Model.finish(h.root.timerState, settings, 2800 + 1810);
+  h.context.recordLoggedSession(res.loggedSession);
+  h.root.transitionToState(res.state, 2800 + 1810);
+  assert.equal(h.root.timerState.awaySince, null);
+  const next = Model.startFocus(h.root.timerState, settings, 9000);
+  h.root.transitionToState(next, 9000);
+  assert.equal(h.root.timerState.awaySince, null);
+  // "Save until I left" on the new session no longer throws it away.
+  const full = Model.tick(h.root.timerState, settings, 9000 + 1800).state;
+  h.root.transitionToState(full, 9000 + 1800);
+  h.out.length = 0;
+  h.context.handleCommand('finish-away', 9000 + 1900);
+  assert.ok(toasts(h.out).some(e => e.includes("'🎉 Saved 31 min'")), toasts(h.out).join('\n'));
+});
+
+test('the welcome back is the only prompt on return', () => {
+  const { h } = welcomedBack();
+  assert.equal(toasts(h.out).filter(e => e.includes('👋')).length, 1);
+  h.out.length = 0;
+  for (let t = 2800 + 1801; t <= 2800 + 1800 + 120; t += 10) h.at(t);
+  assert.deepEqual(toasts(h.out), [], 'no catch-up critical reminder right after the welcome');
+  h.at(2800 + 2100);                              // next gap: 35 min of overtime
+  assert.equal(toasts(h.out).length, 1);
+});
+
+test('a session that starts while you are away is marked away from its start', () => {
+  const settings = { focusMinutes: 30 };
+  const h = harness({ phase: 'idle' }, settings, 5000);
+  h.root.away = true;
+  h.root.transitionToState(Model.startFocus(h.root.timerState, settings, 5000), 5000);
+  assert.equal(h.root.timerState.awaySince, 5000);
+});
