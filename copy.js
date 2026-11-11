@@ -27,26 +27,59 @@ function getRandomNudgeLine() {
   return NUDGE_LINES[idx];
 }
 
-const OVERTIME_REMINDER_LINES = Object.freeze([
-  [
-    "Overtime started. Wrap up when you can. ⏳",
-    "You're past 0:00 — finish the session when ready."
-  ],
-  [
-    "Still in overtime. The session is waiting to be closed. 📯",
-    "Overtime is adding up — press Finish to bank it."
-  ],
-  [
-    "Long overtime. Close the session — the break misses you. 🛑",
-    "That's plenty of overtime. Finish it and rest."
-  ]
+// Overtime reminders escalate in three tiers. Titles lead with an emoji and
+// say how long overtime has run; bodies say what Finish will save ({total}).
+const OVERTIME_REMINDER_TIERS = Object.freeze([
+  {
+    emoji: "⏳",
+    urgency: "normal",
+    expireMs: 30000,
+    bodies: [
+      "Nice focus! 🎉 Wrap up and press Finish to save {total} min.",
+      "You're past 0:00 🌱 Finish when it feels right — {total} min so far.",
+      "Great streak 🔥 Land the plane — Finish saves {total} min.",
+      "Time's up for this block ✅ Finish to bank your {total} min."
+    ]
+  },
+  {
+    emoji: "📯",
+    urgency: "normal",
+    expireMs: 30000,
+    bodies: [
+      "Still going? 👀 Press Finish to bank {total} min.",
+      "Overtime is adding up 📈 Finish saves {total} min ☕",
+      "Don't lose track 🧭 Finish now and keep your {total} min.",
+      "Your break misses you 🛋️ Finish to save {total} min."
+    ]
+  },
+  {
+    emoji: "🛑",
+    urgency: "critical",
+    expireMs: 0,
+    bodies: [
+      "Time to stop 🧘 Press Finish to save {total} min and take your break.",
+      "That's plenty 💤 Finish now — {total} min is a great session.",
+      "Your future self says rest 🌿 Finish and keep {total} min.",
+      "Close it out 🏁 {total} min of focus is waiting to be saved."
+    ]
+  }
 ]);
 
-function getRandomOvertimeReminderLine(level) {
-  const tier = Math.min(2, Math.max(0, level - 1));
-  const lines = OVERTIME_REMINDER_LINES[tier];
-  const idx = Math.floor(Math.random() * lines.length);
-  return lines[idx];
+// Returns { title, body, urgency, expireMs } for an overtime reminder.
+// `pick` selects a body deterministically (tests); otherwise random.
+function getOvertimeReminder(level, overtimeMinutes, totalMinutes, pick) {
+  const tier = OVERTIME_REMINDER_TIERS[Math.min(2, Math.max(0, (level || 1) - 1))];
+  const minutes = Math.max(0, Math.round(overtimeMinutes || 0));
+  const total = Math.max(0, Math.round(totalMinutes || 0));
+  const index = typeof pick === "number"
+    ? Math.abs(pick) % tier.bodies.length
+    : Math.floor(Math.random() * tier.bodies.length);
+  return {
+    title: tier.emoji + " " + minutes + " min of overtime",
+    body: tier.bodies[index].replace(/\{total\}/g, String(total)),
+    urgency: tier.urgency,
+    expireMs: tier.expireMs
+  };
 }
 
 function getRandomPhaseEndLine() {
@@ -60,7 +93,7 @@ if (typeof module !== "undefined" && module.exports) {
     PHASE_END_LINES,
     EMPTY_HEATMAP_LINE,
     getRandomNudgeLine,
-    getRandomOvertimeReminderLine,
+    getOvertimeReminder,
     getRandomPhaseEndLine
   };
 }

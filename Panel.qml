@@ -398,7 +398,11 @@ Item {
             var reminderKey = "overtime:" + root.timerState.startedAt + ":" + rem.level
             if (Coordinator.claim(reminderKey, now, 86400)) {
                 persistState()
-                sendNotification("omarchy-focus", Copy.getRandomOvertimeReminderLine(rem.level))
+                var completed = typeof root.timerState.completedFocusMinutes === "number"
+                    ? root.timerState.completedFocusMinutes
+                    : Model.normalizeSettings(root.settings).focusMinutes
+                var reminder = Copy.getOvertimeReminder(rem.level, rem.minutes, completed + rem.minutes)
+                sendNotification(reminder.title, reminder.body, { urgency: reminder.urgency, expireMs: reminder.expireMs })
                 if (root.settings.chime !== false) {
                     playChimeTimes(rem.level)
                     console.warn("[omarchy-focus] overtime reminder: level", rem.level, "at", rem.minutes, "min of overtime")
@@ -595,20 +599,26 @@ Item {
         runShellCommand("if command -v playerctl >/dev/null 2>&1; then playerctl -p " + safeNames + " play 2>/dev/null; fi")
     }
 
-    function sendNotification(title, message) {
+    // options: { urgency: "low"|"normal"|"critical", expireMs }. Defaults to a
+    // short low-urgency toast; the shell keeps normal ones up to 30 s and
+    // critical ones until dismissed.
+    function sendNotification(title, message, options) {
+        var opts = options || {}
+        var urgency = opts.urgency === "normal" || opts.urgency === "critical" ? opts.urgency : "low"
+        var expire = urgency !== "critical" && opts.expireMs > 0 ? " -t " + Math.round(opts.expireMs) : ""
         var cleanTitle = Effects.sanitizeNotifyText(title || "omarchy-focus") || "omarchy-focus"
         var cleanMsg = Effects.sanitizeNotifyText(message || "")
         var safeTitle = cleanTitle.replace(/'/g, "'\\''")
         var safeMsg = cleanMsg.replace(/'/g, "'\\''")
         var cmd = "if command -v omarchy-notification-send >/dev/null 2>&1; then " +
-                  "omarchy-notification-send '" + safeTitle + "' '" + safeMsg + "'; " +
+                  "omarchy-notification-send --app-name 'Focus' -u " + urgency + expire + " '" + safeTitle + "' '" + safeMsg + "'; " +
                   "elif command -v notify-send >/dev/null 2>&1; then " +
-                  "notify-send '" + safeTitle + "' '" + safeMsg + "'; " +
+                  "notify-send -a 'Focus' -u " + urgency + expire + " '" + safeTitle + "' '" + safeMsg + "'; " +
                   "fi"
         if (cleanMsg.length <= 80) {
-            console.warn("[omarchy-focus] notify: enqueued (omarchy-notification-send|notify-send fallback) | title:", cleanTitle, "| message:", cleanMsg)
+            console.warn("[omarchy-focus] notify: enqueued (" + urgency + ") | title:", cleanTitle, "| message:", cleanMsg)
         } else {
-            console.warn("[omarchy-focus] notify: enqueued (omarchy-notification-send|notify-send fallback) | title:", cleanTitle)
+            console.warn("[omarchy-focus] notify: enqueued (" + urgency + ") | title:", cleanTitle)
         }
         runShellCommand(cmd)
     }
