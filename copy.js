@@ -87,6 +87,87 @@ function getRandomPhaseEndLine() {
   return PHASE_END_LINES[idx];
 }
 
+// Notification buttons. Keys are the requests bin/focus-command.sh accepts.
+const ACTION_LABELS = Object.freeze({
+  "finish": "✅ Finish",
+  "snooze": "😴 10 more min",
+  "start-break": "☕ Start break",
+  "start-focus": "🎯 Start focus"
+});
+
+function pickFrom(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+// Phase ends: an emoji-led title saying what happened, and the next step as
+// a button. ctx: { focusMinutes, breakMinutes }. Returns null for
+// transitions that do not announce themselves.
+function getPhaseEndNotification(fromPhase, toPhase, ctx) {
+  const c = ctx || {};
+  const focus = Math.max(0, Math.round(c.focusMinutes || 0));
+  const brk = Math.max(0, Math.round(c.breakMinutes || 0));
+  const wasBreak = fromPhase === "shortBreak" || fromPhase === "longBreak";
+  if (fromPhase === "focus" && toPhase === "overtime") {
+    return { title: "🎯 Focus complete · " + focus + " min", urgency: "normal", expireMs: 30000,
+      body: pickFrom([
+        "In the zone? Keep going 🔥 Finish when you're ready.",
+        "Block done 🎉 Wrap up your thought, then Finish.",
+        "Great work ⭐ Overtime counts too — Finish when it fits."
+      ]),
+      actions: ["finish", "snooze"] };
+  }
+  if (fromPhase === "focus" && toPhase === "ready") {
+    return { title: "🎯 Focus complete · " + focus + " min", urgency: "normal", expireMs: 30000,
+      body: pickFrom([
+        "Nice work 🎉 Start your break when you're ready.",
+        "Saved ✅ Your break is one click away ☕"
+      ]),
+      actions: ["start-break"] };
+  }
+  if (fromPhase === "focus" && toPhase === "shortBreak") {
+    return { title: "☕ Break time · " + brk + " min", urgency: "normal", expireMs: 15000,
+      body: pickFrom(PHASE_END_LINES), actions: [] };
+  }
+  if (fromPhase === "focus" && toPhase === "longBreak") {
+    return { title: "🌴 Long break · " + brk + " min", urgency: "normal", expireMs: 15000,
+      body: pickFrom([
+        "You earned a proper rest 🛋️ Step away from the screen.",
+        "Big block of focus done 🏆 Go recharge.",
+        "Long break unlocked 🌤️ Walk, stretch, hydrate."
+      ]),
+      actions: [] };
+  }
+  if (wasBreak && toPhase === "idle") {
+    return { title: "⚡ Break's over", urgency: "normal", expireMs: 30000,
+      body: pickFrom([
+        "Ready for the next focus? 🎯",
+        "Recharged? One more block and you're flying 🚀",
+        "Back at it whenever you are 💪"
+      ]),
+      actions: ["start-focus"] };
+  }
+  if (wasBreak && toPhase === "focus") {
+    return { title: "🎯 Back to focus · " + focus + " min", urgency: "low", expireMs: 0,
+      body: pickFrom([
+        "Fresh block started. You've got this 💪",
+        "Here we go again 🚀 One thing at a time."
+      ]),
+      actions: [] };
+  }
+  return null;
+}
+
+function getNudgeNotification() {
+  return { title: "🎯 Time for a focus block?", body: getRandomNudgeLine(),
+    urgency: "normal", expireMs: 15000, actions: ["start-focus"] };
+}
+
+function getSnoozeConfirmation(minutes, left) {
+  return { title: "😴 Snoozed for " + minutes + " min",
+    body: left > 0 ? "One more snooze left this session." : "No snoozes left — Finish is next 🏁",
+    urgency: "low", expireMs: 0, actions: [] };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     NUDGE_LINES,
@@ -94,6 +175,10 @@ if (typeof module !== "undefined" && module.exports) {
     EMPTY_HEATMAP_LINE,
     getRandomNudgeLine,
     getOvertimeReminder,
-    getRandomPhaseEndLine
+    getRandomPhaseEndLine,
+    ACTION_LABELS,
+    getPhaseEndNotification,
+    getNudgeNotification,
+    getSnoozeConfirmation
   };
 }

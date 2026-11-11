@@ -43,7 +43,7 @@ function monitor(name, clock, coordinator, events, initialState, settings) {
     playChimeTimes() { events.push(name + ':chime'); },
     confettiOverlay: { trigger() { events.push(name + ':confetti'); } }
   });
-  for (const fn of ['transitionToState', 'updateClock']) {
+  for (const fn of ['sendNotificationSpec', 'phaseEndNotification', 'transitionToState', 'updateClock']) {
     vm.runInContext(qmlFunction(fn), context);
     root[fn] = context[fn];
   }

@@ -75,6 +75,25 @@ Settings can be customized directly in the panel's settings view or configured i
 - **Configuration**: `~/.config/omarchy/shell.json`
   Stored under `plugins["io.github.marcosconci.omarchy-focus"]`.
 
+## Notification Buttons
+
+Notifications carry the next step as a button, so you rarely need to open the panel:
+
+| Notification | Buttons |
+| :--- | :--- |
+| 🎯 Focus complete (overtime) and overtime reminders | ✅ Finish · 😴 10 more min (twice per session) |
+| 🎯 Focus complete (ready) | ☕ Start break |
+| ⚡ Break's over · 🎯 Time for a focus block? | 🎯 Start focus |
+
+The same requests work from a keybinding through `bin/focus-command.sh`:
+
+```ini
+# Hyprland: finish the session (or overtime) without the mouse
+bind = SUPER CTRL, F, exec, sh ~/.config/omarchy/plugins/io.github.marcosconci.omarchy-focus/bin/focus-command.sh finish
+```
+
+Requests: `finish`, `snooze`, `start-break`, `start-focus`. Each one only acts when it makes sense for the current phase.
+
 ## Optional Keybindings and Triggers
 
 To bind panel toggling or shortcuts in your window manager:

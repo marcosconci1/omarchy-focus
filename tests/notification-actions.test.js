@@ -1,0 +1,243 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, chmodSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import vm from 'node:vm';
+import * as Model from '../Model.js';
+import * as Effects from '../Effects.js';
+import * as Copy from '../copy.js';
+import { loadCoordinator } from './support/coordinator.js';
+
+const panel = readFileSync(new URL('../Panel.qml', import.meta.url), 'utf8');
+const script = new URL('../bin/focus-command.sh', import.meta.url).pathname;
+const SCRIPT_PATH = '/plugin/bin/focus-command.sh';
+
+function qmlFunction(name) {
+  const start = panel.indexOf('    function ' + name + '(');
+  assert.notEqual(start, -1, name);
+  return panel.slice(start, panel.indexOf('\n    }', start) + 6);
+}
+
+// ---- the command script used by notification buttons and keybindings ----
+
+test('focus-command.sh writes one atomic request per call and rejects unknown actions', () => {
+  const home = mkdtempSync(join(tmpdir(), 'focus-command-'));
+  try {
+    const run = (...args) => spawnSync('sh', [script, ...args], { encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH } });
+    const file = join(home, '.local/state/omarchy/omarchy-focus-command.json');
+    assert.equal(run('finish').status, 0);
+    const first = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(first.action, 'finish');
+    assert.ok(Math.abs(first.t - Date.now() / 1000) < 5);
+    assert.equal(run('snooze').status, 0);
+    const second = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(second.action, 'snooze');
+    assert.notEqual(second.id, first.id);
+    const bad = run('rm -rf');
+    assert.equal(bad.status, 2);
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).id, second.id, 'rejected call leaves the last request alone');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// ---- model: snoozing overtime reminders ----
+
+function overtimeState(settings) {
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
+  return Model.tick(start, settings, 2800).state;
+}
+
+test('snoozing pauses overtime reminders for 10 min, twice per session', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5 };
+  let st = overtimeState(settings);
+  st = Object.assign({}, st, { overtimeReminderLevel: 1 });
+  const once = Model.snoozeOvertime(st, 2800 + 300);
+  assert.equal(once.overtimeSnoozeUntil, 2800 + 300 + 600);
+  assert.equal(once.overtimeSnoozes, 1);
+  assert.equal(Model.overtimeReminder(once, settings, 2800 + 899), null, 'silent while snoozed');
+  assert.ok(Model.overtimeReminder(once, settings, 2800 + 900), 'resumes when the snooze ends');
+  const twice = Model.snoozeOvertime(once, 2800 + 900);
+  assert.equal(twice.overtimeSnoozes, 2);
+  assert.equal(Model.snoozeOvertime(twice, 2800 + 1500), null, 'no third snooze');
+  assert.equal(Model.snoozesLeft(twice), 0);
+  assert.equal(Model.snoozeOvertime(Model.normalizeState({ phase: 'idle' }), 5000), null);
+  // Persisted, and a new focus starts with a fresh allowance.
+  assert.equal(Model.normalizeState(JSON.parse(JSON.stringify(twice))).overtimeSnoozes, 2);
+  const next = Model.startFocus(twice, settings, 9000);
+  assert.equal(next.overtimeSnoozes, 0);
+  assert.equal(next.overtimeSnoozeUntil, null);
+});
+
+// ---- panel: the real command and notification handlers ----
+
+function monitor(name, clock, coordinator, out, state, settings) {
+  const root = {
+    timerState: Object.assign({}, Model.DEFAULT_STATE, state),
+    settings: Model.normalizeSettings(settings),
+    effectsState: Effects.DEFAULT_EFFECTS_STATE,
+    logEntries: [], stateLoaded: true, bootSeeded: true, lastCommandId: '',
+    commandScriptPath: SCRIPT_PATH,
+    chimeFilePath: '/plugin/assets/sounds/soft-focus-cue.wav',
+    remainingSeconds: 0,
+    pauseSpotify() {}
+  };
+  const context = vm.createContext({
+    root, Model, Effects, Copy, Coordinator: coordinator, console: { warn() {}, log() {} },
+    Date: { now: () => clock.now * 1000 },
+    persistState() { out.push(name + ':persist'); },
+    recordLoggedSession(entry) { out.push(name + ':logged:' + entry.minutes); },
+    executeEffects() {},
+    confettiOverlay: { trigger() {} },
+    runShellCommand(command) { out.push(name + ':shell:' + command); }
+  });
+  for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'chimePlaybackCommand', 'playChime',
+    'playChimeTimes', 'phaseEndNotification', 'transitionToState', 'updateClock', 'handleCommand', 'applyCommandText']) {
+    vm.runInContext(qmlFunction(fn), context);
+  }
+  return Object.assign(context, { root });
+}
+
+function setup(state, settings, now) {
+  const clock = { now };
+  const out = [];
+  const coordinator = loadCoordinator();
+  return { clock, out, a: monitor('A', clock, coordinator, out, state, settings), b: monitor('B', clock, coordinator, out, state, settings) };
+}
+
+const request = (action, t, id) => JSON.stringify({ action, t, id: id || action + '-' + t });
+
+test('a Finish request ends overtime once, even with two monitors receiving it', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime' };
+  const s = setup(overtimeState(settings), settings, 2800 + 600);
+  s.a.applyCommandText(request('finish', 2800 + 599));
+  s.b.applyCommandText(request('finish', 2800 + 599));
+  assert.deepEqual(s.out.filter(e => e.includes(':logged:')), ['A:logged:40']);
+  assert.equal(s.a.root.timerState.phase, 'shortBreak');
+});
+
+test('requests are ignored when stale, repeated or not valid for the current phase', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime' };
+  const s = setup(overtimeState(settings), settings, 5000);
+  s.a.applyCommandText(request('finish', 5000 - 121));            // left over from before a restart
+  s.a.applyCommandText('not json');
+  s.a.applyCommandText(request('start-break', 5000));             // not in ready
+  s.a.applyCommandText(JSON.stringify({ action: 'reboot', t: 5000, id: 'x' }));
+  assert.equal(s.a.root.timerState.phase, 'overtime');
+  assert.deepEqual(s.out.filter(e => !e.includes(':shell:')), []);
+  s.a.applyCommandText(request('finish', 5000, 'same'));
+  s.a.applyCommandText(request('finish', 5000, 'same'));
+  assert.equal(s.out.filter(e => e.includes(':logged:')).length, 1);
+});
+
+test('Start break and Start focus requests follow the timer rules', () => {
+  const settings = { focusMinutes: 30, shortBreakMinutes: 10, endOfFocus: 'ready' };
+  const ready = Model.tick(Model.startFocus(Model.DEFAULT_STATE, settings, 1000), settings, 2800).state;
+  const s = setup(ready, settings, 2900);
+  s.a.applyCommandText(request('start-break', 2900));
+  assert.equal(s.a.root.timerState.phase, 'shortBreak');
+  const idle = setup({ phase: 'idle' }, settings, 7000);
+  idle.a.applyCommandText(request('start-focus', 7000));
+  assert.equal(idle.a.root.timerState.phase, 'focus');
+  assert.equal(idle.a.root.timerState.startedAt, 7000);
+});
+
+test('a Snooze request silences overtime reminders, confirms quietly and is limited', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5, chime: true };
+  const s = setup(Object.assign(overtimeState(settings), { overtimeReminderLevel: 1 }), settings, 2800 + 300);
+  s.a.applyCommandText(request('snooze', 2800 + 300));
+  assert.equal(s.a.root.timerState.overtimeSnoozes, 1);
+  assert.ok(s.out.includes('A:persist'));
+  const confirmation = s.out.find(e => e.includes('omarchy-notification-send'));
+  assert.match(confirmation, /-u low '😴 /);
+  s.out.length = 0;
+  for (let t = 2800 + 301; t < 2800 + 900; t += 60) { s.clock.now = t; s.a.updateClock(); }
+  assert.deepEqual(s.out.filter(e => e.includes('omarchy-notification-send')), [], 'no reminders while snoozed');
+  s.clock.now = 2800 + 900; s.a.updateClock();
+  const reminder = s.out.find(e => e.includes('omarchy-notification-send'));
+  assert.ok(reminder, 'reminder resumes after the snooze');
+  assert.match(reminder, /--action '😴 10 more min' sh '\/plugin\/bin\/focus-command\.sh' snooze/);
+  s.a.applyCommandText(request('snooze', 2800 + 901));
+  s.a.applyCommandText(request('snooze', 2800 + 902));
+  assert.equal(s.a.root.timerState.overtimeSnoozes, 2);
+  s.out.length = 0;
+  s.clock.now = 2800 + 902 + 600; s.a.updateClock();
+  const last = s.out.find(e => e.includes('omarchy-notification-send'));
+  assert.match(last, /--action '✅ Finish' sh '\/plugin\/bin\/focus-command\.sh' finish/);
+  assert.doesNotMatch(last, /snooze/, 'no snooze button once the allowance is used');
+});
+
+test('phase-end notifications are emoji-led and carry the next step as a button', () => {
+  const advance = (st, settings) => Model.tick(st, settings, st.endsAt).state;
+  const focusFor = settings => Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
+  const cases = [
+    { settings: { focusMinutes: 30, endOfFocus: 'overtime' }, from: focusFor,
+      title: '🎯 Focus complete · 30 min', buttons: [['✅ Finish', 'finish'], ['😴 10 more min', 'snooze']] },
+    { settings: { focusMinutes: 30, endOfFocus: 'ready' }, from: focusFor,
+      title: '🎯 Focus complete · 30 min', buttons: [['☕ Start break', 'start-break']] },
+    { settings: { focusMinutes: 30, shortBreakMinutes: 10, endOfFocus: 'auto' }, from: focusFor,
+      title: '☕ Break time · 10 min', buttons: [] },
+    { settings: { focusMinutes: 30, shortBreakMinutes: 10, endOfFocus: 'auto', breakEndMode: 'wait' },
+      from: settings => advance(focusFor(settings), settings),
+      title: "⚡ Break's over", buttons: [['🎯 Start focus', 'start-focus']] }
+  ];
+  for (const c of cases) {
+    const before = c.from(c.settings);
+    const after = advance(before, c.settings);
+    const s = setup(before, c.settings, before.endsAt);
+    s.a.transitionToState(after, before.endsAt);
+    const sent = s.out.find(e => e.includes('omarchy-notification-send'));
+    assert.ok(sent, JSON.stringify(c.settings));
+    assert.ok(sent.includes(s.a.shellQuote(c.title)), sent);
+    for (const [label, action] of c.buttons) {
+      assert.ok(sent.includes(`--action '${label}' sh '${SCRIPT_PATH}' ${action}`), sent);
+    }
+    if (!c.buttons.length) assert.doesNotMatch(sent, /--action/);
+  }
+});
+
+test('the idle reminder offers a Start focus button', () => {
+  const s = setup({ phase: 'idle', lastNudgedAt: 1000 }, { nudgeGapMinutes: 45, chime: false }, 1000);
+  s.clock.now = 1000 + 45 * 60;
+  s.a.updateClock();
+  const sent = s.out.find(e => e.includes('omarchy-notification-send'));
+  assert.match(sent, /^A:shell:.*'🎯 /);
+  assert.ok(sent.includes(`--action '🎯 Start focus' sh '${SCRIPT_PATH}' start-focus`), sent);
+});
+
+// ---- the real omarchy-notification-send receives the buttons intact ----
+
+const sender = spawnSync('sh', ['-c', 'command -v omarchy-notification-send'], { encoding: 'utf8' }).stdout.trim();
+test('omarchy-notification-send turns the generated command into D-Bus actions', {
+  skip: sender ? false : 'omarchy-notification-send is not installed'
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'focus-notify-'));
+  try {
+    // Stand in for busctl so nothing is shown on screen; record its argv.
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'busctl'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "$CAPTURE"\necho "u 7"\n');
+    chmodSync(join(bin, 'busctl'), 0o755);
+    const s = setup(overtimeState({ focusMinutes: 30, endOfFocus: 'overtime' }), {}, 3100);
+    s.a.sendNotification("⏳ 5 min of overtime", "It's fine ✨", {
+      urgency: 'normal', expireMs: 30000, actions: ['finish', 'snooze']
+    });
+    const command = s.out.at(-1).replace(/^A:shell:/, '');
+    const capture = join(dir, 'argv.txt');
+    const run = spawnSync('/bin/sh', ['-c', command], {
+      encoding: 'utf8', env: Object.assign({}, process.env, { PATH: bin + ':' + process.env.PATH, CAPTURE: capture })
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(existsSync(capture), 'busctl was called: ' + run.stderr);
+    const argv = readFileSync(capture, 'utf8');
+    assert.ok(argv.includes('⏳ 5 min of overtime'), argv);
+    assert.ok(argv.includes("It's fine ✨"), argv);
+    assert.match(argv, /✅ Finish/);
+    assert.match(argv, /😴 10 more min/);
+    assert.ok(argv.includes(SCRIPT_PATH), argv);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

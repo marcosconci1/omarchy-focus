@@ -72,6 +72,10 @@ Item {
     // never expanded by the QML engine)
     readonly property string stateFilePath: Quickshell.env("HOME") + "/.local/state/omarchy/omarchy-focus.json"
     readonly property string logFilePath: Quickshell.env("HOME") + "/.local/state/omarchy/omarchy-focus-log.jsonl"
+    // Requests from notification buttons and keybindings (bin/focus-command.sh).
+    readonly property string commandFilePath: Quickshell.env("HOME") + "/.local/state/omarchy/omarchy-focus-command.json"
+    readonly property string commandScriptPath: decodeURIComponent(Qt.resolvedUrl("bin/focus-command.sh").toString().replace(/^file:\/\//, ""))
+    property string lastCommandId: ""
     readonly property string chimeFilePath: decodeURIComponent(Qt.resolvedUrl("assets/sounds/soft-focus-cue.wav").toString().replace(/^file:\/\//, ""))
 
     // Inline UI helpers
@@ -379,7 +383,7 @@ Item {
                 var nudgeWindow = Math.max(1, Math.min(60, Math.floor(Model.normalizeSettings(root.settings).nudgeGapMinutes * 30)))
                 if (Coordinator.claim("nudge", now, nudgeWindow)) {
                     persistState()
-                    sendNotification("omarchy-focus", Copy.getRandomNudgeLine())
+                    sendNotificationSpec(Copy.getNudgeNotification())
                     if (root.settings.chime !== false) playChime()
                     if (Effects.shouldPauseSpotifyOnNudge(root.settings)) {
                         root.pauseSpotify()
@@ -402,7 +406,8 @@ Item {
                     ? root.timerState.completedFocusMinutes
                     : Model.normalizeSettings(root.settings).focusMinutes
                 var reminder = Copy.getOvertimeReminder(rem.level, rem.minutes, completed + rem.minutes)
-                sendNotification(reminder.title, reminder.body, { urgency: reminder.urgency, expireMs: reminder.expireMs })
+                reminder.actions = Model.snoozesLeft(root.timerState) > 0 ? ["finish", "snooze"] : ["finish"]
+                sendNotificationSpec(reminder)
                 if (root.settings.chime !== false) {
                     playChimeTimes(rem.level)
                     console.warn("[omarchy-focus] overtime reminder: level", rem.level, "at", rem.minutes, "min of overtime")
@@ -599,21 +604,38 @@ Item {
         runShellCommand("if command -v playerctl >/dev/null 2>&1; then playerctl -p " + safeNames + " play 2>/dev/null; fi")
     }
 
-    // options: { urgency: "low"|"normal"|"critical", expireMs }. Defaults to a
-    // short low-urgency toast; the shell keeps normal ones up to 30 s and
-    // critical ones until dismissed.
+    function shellQuote(text) {
+        return "'" + String(text).replace(/'/g, "'\\''") + "'"
+    }
+
+    // Toast buttons run bin/focus-command.sh <request> as plain argv (no
+    // shell), so the request words come only from Copy.ACTION_LABELS keys.
+    function notificationActionArgs(actions) {
+        var args = ""
+        var list = actions || []
+        for (var i = 0; i < list.length; i++) {
+            var label = Copy.ACTION_LABELS[list[i]]
+            if (!label) continue
+            args += " --action " + shellQuote(label) + " sh " + shellQuote(root.commandScriptPath) + " " + list[i]
+        }
+        return args
+    }
+
+    // options: { urgency: "low"|"normal"|"critical", expireMs, actions }.
+    // Defaults to a short low-urgency toast; the shell keeps normal ones up to
+    // 30 s and critical ones until dismissed. Buttons only exist in the
+    // Omarchy sender; the notify-send fallback shows the text alone.
     function sendNotification(title, message, options) {
         var opts = options || {}
         var urgency = opts.urgency === "normal" || opts.urgency === "critical" ? opts.urgency : "low"
         var expire = urgency !== "critical" && opts.expireMs > 0 ? " -t " + Math.round(opts.expireMs) : ""
         var cleanTitle = Effects.sanitizeNotifyText(title || "omarchy-focus") || "omarchy-focus"
         var cleanMsg = Effects.sanitizeNotifyText(message || "")
-        var safeTitle = cleanTitle.replace(/'/g, "'\\''")
-        var safeMsg = cleanMsg.replace(/'/g, "'\\''")
+        var texts = " " + shellQuote(cleanTitle) + " " + shellQuote(cleanMsg)
         var cmd = "if command -v omarchy-notification-send >/dev/null 2>&1; then " +
-                  "omarchy-notification-send --app-name 'Focus' -u " + urgency + expire + " '" + safeTitle + "' '" + safeMsg + "'; " +
+                  "omarchy-notification-send --app-name 'Focus' -u " + urgency + expire + texts + notificationActionArgs(opts.actions) + "; " +
                   "elif command -v notify-send >/dev/null 2>&1; then " +
-                  "notify-send -a 'Focus' -u " + urgency + expire + " '" + safeTitle + "' '" + safeMsg + "'; " +
+                  "notify-send -a 'Focus' -u " + urgency + expire + texts + "; " +
                   "fi"
         if (cleanMsg.length <= 80) {
             console.warn("[omarchy-focus] notify: enqueued (" + urgency + ") | title:", cleanTitle, "| message:", cleanMsg)
@@ -621,6 +643,18 @@ Item {
             console.warn("[omarchy-focus] notify: enqueued (" + urgency + ") | title:", cleanTitle)
         }
         runShellCommand(cmd)
+    }
+
+    function sendNotificationSpec(spec) {
+        if (spec) sendNotification(spec.title, spec.body, spec)
+    }
+
+    function phaseEndNotification(oldState, newState) {
+        var settings = Model.normalizeSettings(root.settings)
+        var focusMinutes = typeof newState.completedFocusMinutes === "number" ? newState.completedFocusMinutes : settings.focusMinutes
+        var breakMinutes = newState.endsAt !== null && newState.startedAt !== null ? (newState.endsAt - newState.startedAt) / 60 : 0
+        sendNotificationSpec(Copy.getPhaseEndNotification(oldState ? oldState.phase : "idle", newState.phase,
+            { focusMinutes: focusMinutes, breakMinutes: breakMinutes }))
     }
 
     function setSystemDnd(on) {
@@ -737,7 +771,7 @@ Item {
 
         // Notification on phase end
         if (leader && Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")) {
-            sendNotification("omarchy-focus", Copy.getRandomPhaseEndLine())
+            phaseEndNotification(oldState, newState)
         }
 
         // Track lastFocusAt for nudge calculations
@@ -783,6 +817,15 @@ Item {
         onFileChanged: reload()
         onLoaded: root.applyLogText(text())
         onLoadFailed: root.applyLogText("")
+    }
+
+    FileView {
+        id: commandFile
+        path: root.commandFilePath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: root.applyCommandText(text())
     }
 
     function persistState() {
@@ -957,6 +1000,45 @@ Item {
         var res = Model.finish(root.timerState, root.settings, now)
         if (res.loggedSession) recordLoggedSession(res.loggedSession)
         transitionToState(res.state, now)
+        root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
+    }
+
+    // A request from a notification button or keybinding. Every monitor's
+    // panel sees the file change; the Coordinator lets exactly one act.
+    function applyCommandText(raw) {
+        if (!raw || !root.stateLoaded) return
+        var req = null
+        try { req = JSON.parse(raw) } catch (e) { return }
+        if (!req || typeof req.action !== "string" || typeof req.id !== "string" || typeof req.t !== "number") return
+        if (req.id === root.lastCommandId) return
+        root.lastCommandId = req.id
+        var now = Math.floor(Date.now() / 1000)
+        if (Math.abs(now - req.t) > 120) return          // left over from before a restart
+        if (!Coordinator.claim("command:" + req.id, now, 3600)) return
+        handleCommand(req.action, now)
+    }
+
+    function handleCommand(action, now) {
+        var st = root.timerState
+        var target = null
+        if (action === "finish" && (st.phase === "overtime" || st.phase === "focus")) {
+            var res = Model.finish(st, root.settings, now)
+            if (res.loggedSession) recordLoggedSession(res.loggedSession)
+            target = res.state
+        } else if (action === "start-break" && st.phase === "ready") {
+            target = Model.startBreak(st, root.settings, now)
+        } else if (action === "start-focus" && st.phase === "idle") {
+            target = Model.startFocus(st, root.settings, now)
+        } else if (action === "snooze") {
+            var snoozed = Model.snoozeOvertime(st, now)
+            if (!snoozed) return
+            root.timerState = Object.assign({}, st, snoozed)
+            persistState()
+            sendNotificationSpec(Copy.getSnoozeConfirmation(Model.SNOOZE_MINUTES, Model.snoozesLeft(snoozed)))
+            return
+        }
+        if (!target) return
+        transitionToState(target, now)
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
     }
 

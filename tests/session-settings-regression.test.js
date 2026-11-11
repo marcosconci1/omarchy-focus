@@ -34,7 +34,7 @@ function runtime(state, settings, time = 1600) {
     persistSettings() {}, playChime() {}, playChimeTimes() {},
     confettiOverlay: { trigger() {} }
   });
-  for (const name of ['transitionToState', 'startOrPause', 'updateClock',
+  for (const name of ['sendNotificationSpec', 'phaseEndNotification', 'transitionToState', 'startOrPause', 'updateClock',
     'updateSetting', 'applyLiveDuration', 'applyStateText', 'finalizeExpiredOnBoot', 'seedNudgeOnBoot']) {
     vm.runInContext(qmlFunction(name), context);
     root[name] = context[name];

@@ -70,6 +70,8 @@ function normalizeState(raw) {
     // Freeze the completed block at overtime entry. Later settings edits
     // must not retroactively change how many focus minutes are logged.
     completedFocusMinutes: typeof src.completedFocusMinutes === "number" ? src.completedFocusMinutes : null,
+    overtimeSnoozeUntil: typeof src.overtimeSnoozeUntil === "number" ? src.overtimeSnoozeUntil : null,
+    overtimeSnoozes: typeof src.overtimeSnoozes === "number" && src.overtimeSnoozes >= 0 ? src.overtimeSnoozes : 0,
     focusMinutesSinceLongBreak: typeof src.focusMinutesSinceLongBreak === "number" ? src.focusMinutesSinceLongBreak : 0,
     sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0
   };
@@ -89,7 +91,9 @@ function startFocus(currentState, settings, now) {
     pausedRemaining: null,
     pausedSeconds: 0,
     overtimeSince: null,
-    completedFocusMinutes: null});
+    completedFocusMinutes: null,
+    overtimeSnoozeUntil: null,
+    overtimeSnoozes: 0});
 }
 
 function startBreak(currentState, settings, now) {
@@ -374,11 +378,30 @@ function overtimeReminder(state, settings, now) {
   if (st.phase !== "overtime" || st.overtimeSince === null) return null;
   const gap = s.overtimeReminderMinutes;
   if (typeof gap !== "number" || gap <= 0) return null;
+  if (st.overtimeSnoozeUntil !== null && now < st.overtimeSnoozeUntil) return null;
   const overtimeMin = Math.floor((now - st.overtimeSince) / 60);
   const level = Math.floor(overtimeMin / gap);
   const handled = st.overtimeReminderLevel || 0;
   if (level <= handled) return null;
   return { level: level, minutes: overtimeMin };
+}
+
+// "10 more min" from a notification: silence overtime reminders for a while.
+// Limited per session so overtime cannot be snoozed forever.
+const SNOOZE_MINUTES = 10;
+const SNOOZE_LIMIT = 2;
+
+function snoozesLeft(state) {
+  return Math.max(0, SNOOZE_LIMIT - normalizeState(state).overtimeSnoozes);
+}
+
+function snoozeOvertime(state, now) {
+  const st = normalizeState(state);
+  if (st.phase !== "overtime" || snoozesLeft(st) <= 0) return null;
+  return Object.assign({}, st, {
+    overtimeSnoozeUntil: now + SNOOZE_MINUTES * 60,
+    overtimeSnoozes: st.overtimeSnoozes + 1
+  });
 }
 
 function getRemainingSeconds(state, now) {
@@ -523,6 +546,10 @@ function shouldNudge(arg1, arg2, arg3, arg4, arg5, arg6) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
   overtimeReminder,
+    SNOOZE_MINUTES,
+    SNOOZE_LIMIT,
+    snoozesLeft,
+    snoozeOvertime,
     DEFAULT_SETTINGS,
     DEFAULT_STATE,
     DAY_LABELS,

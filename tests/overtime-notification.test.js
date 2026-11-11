@@ -59,7 +59,7 @@ function harness(settings, state) {
     persistState() {}, recordLoggedSession() {}, executeEffects() {},
     runShellCommand: command => commands.push(command)
   });
-  for (const name of ['sendNotification', 'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'transitionToState', 'updateClock']) {
+  for (const name of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'phaseEndNotification', 'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'transitionToState', 'updateClock']) {
     vm.runInContext(qmlFunction(name), context);
   }
   root.transitionToState = context.transitionToState;
