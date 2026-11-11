@@ -30,6 +30,7 @@
       "pauseSpotifyOnFocusEnd": true,
       "chime": true,
       "confetti": true,
+      "ambientCues": true,
       "nudge": true,
       "nudgeGapMinutes": 90,
       "minLoggedMinutes": 5,

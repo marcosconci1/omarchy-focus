@@ -29,6 +29,26 @@ BarWidget {
     property int remainingSeconds: panelLoader.item ? panelLoader.item.remainingSeconds : 0
     property string displayTime: panelLoader.item ? panelLoader.item.displayTime : "00:00"
 
+    // Ambient overtime cues (calm technology: periphery first). Stage 1 the
+    // chip breathes slowly in the accent colour; 2 faster and urgent; 3 fast,
+    // and the edges of this monitor glow. Snoozing or pausing calms it.
+    readonly property int stage: panelLoader.item ? panelLoader.item.overtimeStage : 0
+    readonly property int breathMs: stage >= 3 ? 450 : stage === 2 ? 800 : 1500
+    property real glow: 0
+    SequentialAnimation on glow {
+        running: root.stage > 0
+        loops: Animation.Infinite
+        NumberAnimation { to: 1; duration: root.breathMs; easing.type: Easing.InOutSine }
+        NumberAnimation { to: 0.2; duration: root.breathMs; easing.type: Easing.InOutSine }
+    }
+    onStageChanged: if (stage === 0) glow = 0
+
+    EdgeGlowOverlay {
+        screen: panelCard.screen
+        active: root.stage >= 3
+        glowColor: Commons.Color.urgent
+    }
+
     // Fallback timer to update countdown if panel is not loaded
     Timer {
         id: ticker
@@ -56,13 +76,22 @@ BarWidget {
             case "longBreak":
                 return Commons.Color.muted
             case "overtime":
-                return Commons.Color.urgent
+                return root.stage >= 2 ? Commons.Color.urgent : Commons.Color.accent
             case "ready":
                 return Commons.Color.accent
             case "idle":
             default:
                 return Commons.Color.foreground
         }
+    }
+
+    // Breathing tint behind the chip during overtime.
+    Rectangle {
+        anchors.fill: parent
+        radius: 4
+        color: root.getPhaseColor()
+        opacity: root.stage > 0 ? root.glow * (root.stage >= 3 ? 0.45 : 0.3) : 0
+        visible: opacity > 0
     }
 
     Rectangle {
@@ -89,6 +118,7 @@ BarWidget {
             radius: 4
             color: root.getPhaseColor()
             opacity: (root.timerState && root.timerState.pausedAt !== null) ? 0.4 : 1.0
+            scale: root.stage > 0 ? 1 + root.glow * 0.5 : 1
             Layout.alignment: Qt.AlignVCenter
         }
 

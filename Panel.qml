@@ -54,6 +54,8 @@ Item {
 
     property var heatmapCounts: [0, 0, 0, 0, 0, 0, 0]
     property int remainingSeconds: 0
+    // 0 none .. 3 urgent; drives the bar chip pulse and the edge glow.
+    property int overtimeStage: 0
     readonly property string displayTime: {
         var phase = root.timerState ? root.timerState.phase : "idle"
         var seconds = phase === "idle"
@@ -416,6 +418,7 @@ Item {
         }
 
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
+        root.overtimeStage = Model.overtimeStage(root.timerState, root.settings, now)
     }
 
     // Phase helpers
@@ -1496,6 +1499,12 @@ Item {
                         onMinus: root.updateSetting("overtimeReminderMinutes", Math.max(0, root.settings.overtimeReminderMinutes - 1))
                         onPlus: root.updateSetting("overtimeReminderMinutes", root.settings.overtimeReminderMinutes + 1)
                     }
+                }
+                SettingRow {
+                    visible: root.settings.endOfFocus === "overtime"
+                    label: "Glow and pulse in overtime"
+                    helper: "The bar chip breathes faster as overtime grows, then the screen edges glow."
+                    ToggleSwitch { checked: root.settings.ambientCues; onToggled: (st) => root.updateSetting("ambientCues", st) }
                 }
                 SettingRow {
                     label: "Play a sound"

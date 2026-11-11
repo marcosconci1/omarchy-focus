@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   pauseSpotifyOnFocusEnd: true,
   chime: true,
   confetti: true,
+  ambientCues: true,
   nudge: true,
   nudgeGapMinutes: 90,
   minLoggedMinutes: 5
@@ -50,6 +51,7 @@ function normalizeSettings(raw) {
     pauseSpotifyOnFocusEnd: typeof src.pauseSpotifyOnFocusEnd === "boolean" ? src.pauseSpotifyOnFocusEnd : DEFAULT_SETTINGS.pauseSpotifyOnFocusEnd,
     chime: typeof src.chime === "boolean" ? src.chime : DEFAULT_SETTINGS.chime,
     confetti: typeof src.confetti === "boolean" ? src.confetti : DEFAULT_SETTINGS.confetti,
+    ambientCues: typeof src.ambientCues === "boolean" ? src.ambientCues : DEFAULT_SETTINGS.ambientCues,
     nudge: typeof src.nudge === "boolean" ? src.nudge : DEFAULT_SETTINGS.nudge,
     nudgeGapMinutes: typeof src.nudgeGapMinutes === "number" && src.nudgeGapMinutes > 0 ? src.nudgeGapMinutes : DEFAULT_SETTINGS.nudgeGapMinutes,
     minLoggedMinutes: typeof src.minLoggedMinutes === "number" && src.minLoggedMinutes >= 0 ? src.minLoggedMinutes : DEFAULT_SETTINGS.minLoggedMinutes
@@ -404,6 +406,22 @@ function snoozeOvertime(state, now) {
   });
 }
 
+// How insistent the ambient overtime cues are: 0 none, 1 calm (just past
+// 0:00, paused or snoozed), 2 after the first reminder gap, 3 after three
+// gaps (the screen edges glow). Uses a 5 min rhythm if reminders are off.
+function overtimeStage(state, settings, now) {
+  const st = normalizeState(state);
+  const s = normalizeSettings(settings);
+  if (!s.ambientCues || st.phase !== "overtime" || st.overtimeSince === null) return 0;
+  if (st.pausedAt !== null) return 1;
+  if (st.overtimeSnoozeUntil !== null && now < st.overtimeSnoozeUntil) return 1;
+  const gap = s.overtimeReminderMinutes > 0 ? s.overtimeReminderMinutes : 5;
+  const minutes = (now - st.overtimeSince) / 60;
+  if (minutes >= gap * 3) return 3;
+  if (minutes >= gap) return 2;
+  return 1;
+}
+
 function getRemainingSeconds(state, now) {
   const st = normalizeState(state);
   const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
@@ -550,6 +568,7 @@ if (typeof module !== "undefined" && module.exports) {
     SNOOZE_LIMIT,
     snoozesLeft,
     snoozeOvertime,
+    overtimeStage,
     DEFAULT_SETTINGS,
     DEFAULT_STATE,
     DAY_LABELS,
