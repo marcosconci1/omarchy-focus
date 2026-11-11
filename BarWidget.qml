@@ -36,12 +36,15 @@ BarWidget {
     readonly property int breathMs: stage >= 3 ? 450 : stage === 2 ? 800 : 1500
     property real glow: 0
     SequentialAnimation on glow {
+        id: breathing
         running: root.stage > 0
         loops: Animation.Infinite
         NumberAnimation { to: 1; duration: root.breathMs; easing.type: Easing.InOutSine }
         NumberAnimation { to: 0.2; duration: root.breathMs; easing.type: Easing.InOutSine }
     }
     onStageChanged: if (stage === 0) glow = 0
+    // Running animations keep their old durations; restart to breathe faster.
+    onBreathMsChanged: if (breathing.running) breathing.restart()
 
     EdgeGlowOverlay {
         screen: panelCard.screen
