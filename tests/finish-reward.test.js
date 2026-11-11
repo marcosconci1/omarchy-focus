@@ -53,6 +53,7 @@ function harness(state, settings, now, log) {
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
     logEntries: (log || []).slice(), stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true, lastCommandId: '',
     commandScriptPath: '/plugin/bin/focus-command.sh', chimeFilePath: '/plugin/cue.wav',
+    completionChimeFilePath: '/plugin/arcade-clear.wav',
     remainingSeconds: 0, pendingSavedSession: null, heatmapCounts: [], logText: '',
     pauseSpotify() {},
     celebrationRequested() { out.push('confetti'); }
@@ -60,13 +61,13 @@ function harness(state, settings, now, log) {
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: loadCoordinator(), console: { warn() {}, log() {} },
     Date: Object.assign(function () {}, { now: () => now * 1000 }),
-    persistState() {}, executeEffects() {},
+    persistState() {}, setSystemDnd() {}, pauseSpotify() {}, resumeSpotify() {},
     logFile: { setText() {} },
     confettiOverlay: { trigger() { out.push('confetti'); } },
     runShellCommand(command) { out.push(command); }
   });
   context.toastProc = { command: [], get running() { return false }, set running(v) { if (v) context.runShellCommand(this.command[2]); } };
-  for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification',
+  for (const fn of ['executeEffects', 'shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification',
     'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'recordLoggedSession', 'transitionToState', 'updateClock',
     'handleCommand', 'applyCommandText']) {
     vm.runInContext(qmlFunction(fn), context);
@@ -138,4 +139,96 @@ test('Copy marks partial saves without celebrating', () => {
   const totals = { minutes: 20, sessions: 1, bestThisWeek: false, firstToday: true };
   assert.equal(Copy.getSavedNotification(20, totals, 0, true).title, '✅ Saved 20 min');
   assert.equal(Copy.getSavedNotification(20, totals, 0).title, '🎉 Saved 20 min');
+});
+
+const audio = out => out.filter(e => typeof e === 'string' && e.includes('then mpv '));
+
+test('Arcade clear plays once when focus reaches zero in every end mode', () => {
+  for (const endOfFocus of ['auto', 'ready', 'overtime']) {
+    const settings = { focusMinutes: 30, endOfFocus, chime: true };
+    const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+    const h = harness(start, settings, start.endsAt, []);
+    h.context.updateClock();
+    assert.equal(audio(h.out).length, 1, endOfFocus);
+    assert.ok(audio(h.out)[0].includes("'/plugin/arcade-clear.wav'"), endOfFocus);
+    assert.ok(!audio(h.out)[0].includes("'/plugin/cue.wav'"), 'no second soft cue');
+  }
+});
+
+test('saving completed overtime uses Arcade clear; a partial save does not', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', chime: true };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  const overtime = Model.tick(start, settings, start.endsAt).state;
+  const full = harness(overtime, settings, at(10, 9, 42), []);
+  full.context.handleCommand('finish', at(10, 9, 42));
+  assert.equal(audio(full.out).length, 1);
+  assert.ok(audio(full.out)[0].includes("'/plugin/arcade-clear.wav'"));
+  const partial = harness(start, settings, at(10, 9, 20), []);
+  partial.context.handleCommand('finish', at(10, 9, 20));
+  assert.ok(!audio(partial.out).some(c => c.includes('arcade-clear.wav')));
+});
+
+test('a paused partial save after the original deadline never plays the fanfare', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', chime: true, allowPause: true };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  const paused = Model.pause(start, settings, at(10, 9, 20));
+  assert.equal(paused.pausedRemaining, 600);
+  const h = harness(paused, settings, at(10, 9, 50), []);
+  h.context.handleCommand('finish', at(10, 9, 50));
+  assert.equal(h.root.logEntries[0].partial, true);
+  assert.equal(h.root.logEntries[0].minutes, 20);
+  assert.ok(!audio(h.out).some(c => c.includes('arcade-clear.wav')));
+});
+
+test('save until I left at the deadline does not celebrate a partial record', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', chime: true };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  const h = harness({ ...start, awaySince: at(10, 9, 20) }, settings, start.endsAt, []);
+  h.context.handleCommand('finish-away', start.endsAt);
+  assert.equal(h.root.logEntries[0].partial, true);
+  assert.equal(h.root.logEntries[0].minutes, 20);
+  assert.ok(!audio(h.out).some(c => c.includes('arcade-clear.wav')));
+});
+
+test('finish-away uses its cutoff even when the session is too short to log', () => {
+  for (const minLoggedMinutes of [5, 60]) {
+    for (const cutoffMinutes of [2, 20, 30, 40]) {
+      for (const pauseMinutes of [null, 10, 20]) {
+        const settings = { focusMinutes: 30, endOfFocus: 'overtime', chime: true, allowPause: true, minLoggedMinutes };
+        const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+        const state = pauseMinutes === null ? start : Model.pause(start, settings, at(10, 9, pauseMinutes));
+        const h = harness({ ...state, awaySince: at(10, 9, cutoffMinutes) }, settings, at(10, 9, 50), []);
+        h.context.handleCommand('finish-away', at(10, 9, 50));
+        const shouldCelebrate = cutoffMinutes >= 30 && pauseMinutes === null;
+        assert.equal(audio(h.out).some(c => c.includes('arcade-clear.wav')), shouldCelebrate,
+          JSON.stringify({ minLoggedMinutes, cutoffMinutes, pauseMinutes }));
+      }
+    }
+  }
+});
+
+test('chime off also silences a completed overtime save', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', chime: false };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  const overtime = Model.tick(start, settings, start.endsAt).state;
+  const h = harness(overtime, settings, at(10, 9, 42), []);
+  h.context.handleCommand('finish', at(10, 9, 42));
+  assert.equal(audio(h.out).length, 0);
+});
+
+test('reminders and break-end keep their existing cue; chime off silences completion', () => {
+  const settings = { focusMinutes: 30, chime: true };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  const h = harness(start, settings, start.endsAt, []);
+  h.context.playChimeTimes(3);
+  assert.ok(audio(h.out).every(c => c.includes("'/plugin/cue.wav'") && !c.includes('arcade-clear.wav')));
+  h.out.length = 0;
+  const br = Model.startBreak(Model.DEFAULT_STATE, settings, at(10, 9));
+  h.root.timerState = br;
+  h.root.transitionToState(Model.tick(br, settings, br.endsAt).state, br.endsAt);
+  assert.equal(audio(h.out).length, 1);
+  assert.ok(audio(h.out)[0].includes("'/plugin/cue.wav'"));
+  const silent = harness(start, { ...settings, chime: false }, start.endsAt, []);
+  silent.context.updateClock();
+  assert.equal(audio(silent.out).length, 0);
 });

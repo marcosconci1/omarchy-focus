@@ -9,6 +9,13 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../Panel.qml', import.meta.url), 'utf8');
 const cue = new URL('../assets/sounds/soft-focus-cue.wav', import.meta.url).pathname;
 
+test('the approved Arcade clear completion fanfare is bundled as PCM WAV', () => {
+  const audio = readFileSync(new URL('../assets/sounds/arcade-clear.wav', import.meta.url));
+  assert.equal(audio.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(audio.toString('ascii', 8, 12), 'WAVE');
+  assert.match(source, /Qt\.resolvedUrl\("assets\/sounds\/arcade-clear\.wav"\)/);
+});
+
 function qmlFunction(name) {
   const start = source.indexOf('    function ' + name + '(');
   assert.notEqual(start, -1, name);

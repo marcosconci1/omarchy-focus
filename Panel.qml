@@ -108,6 +108,8 @@ Item {
     property string lastCommandId: ""
     readonly property string chimeFilePath: decodeURIComponent(Qt.resolvedUrl("assets/sounds/soft-focus-cue.wav").toString().replace(/^file:\/\//, ""))
 
+    readonly property string completionChimeFilePath: decodeURIComponent(Qt.resolvedUrl("assets/sounds/arcade-clear.wav").toString().replace(/^file:\/\//, ""))
+
     // Inline UI helpers
     component StepperButton: Rectangle {
         id: btn
@@ -765,7 +767,7 @@ Item {
         return true
     }
 
-    function executeEffects(effRes) {
+    function executeEffects(effRes, focusComplete) {
         if (!effRes) return
 
         // 1. DND on/off — via the shell's notifications service, the same
@@ -777,9 +779,9 @@ Item {
             setSystemDnd(false)
         }
 
-        // 2. Chime (freedesktop complete.oga path, exempt from being muted itself)
+        // 2. Completed focus gets the approved fanfare; other cues stay soft.
         if (effRes.effects.chime) {
-            playChime()
+            playChime(focusComplete ? root.completionChimeFilePath : undefined)
         }
 
         // 3. Spotify pause via MPRIS + fallback
@@ -801,11 +803,11 @@ Item {
     // about -58 dBFS: inaudible. Level 1 plays the file as mastered (gentler
     // than the old ding); overtime levels 2 and 3 add about +3.6 and +6.8 dB.
     // pw-play takes a linear factor, hence the cube. Never touches system volume.
-    function chimePlaybackCommand(level) {
+    function chimePlaybackCommand(level, filePath) {
         var percents = [100, 115, 130]
         var percent = percents[Math.max(1, Math.min(3, level || 1)) - 1]
         var linear = Math.round(Math.pow(percent / 100, 3) * 100) / 100
-        var sound = "'" + root.chimeFilePath.replace(/'/g, "'\\''") + "'"
+        var sound = "'" + (filePath || root.chimeFilePath).replace(/'/g, "'\\''") + "'"
         return "if command -v mpv >/dev/null 2>&1; then mpv --really-quiet --no-video --volume-max=130 --volume=" + percent + " " + sound +
             "; elif command -v paplay >/dev/null 2>&1; then paplay --volume=" + Math.round(65536 * percent / 100) + " " + sound +
             "; elif command -v pw-play >/dev/null 2>&1; then pw-play --volume=" + linear + " " + sound + "; fi"
@@ -821,11 +823,11 @@ Item {
     }
 
     // Do not block notification delivery or music controls while the cue plays.
-    function playChime() {
-        runShellCommand("(" + chimePlaybackCommand(1) + ") &")
+    function playChime(filePath) {
+        runShellCommand("(" + chimePlaybackCommand(1, filePath) + ") &")
     }
 
-    function transitionToState(newState, now) {
+    function transitionToState(newState, now, countUntil) {
         var oldState = root.timerState
         var t = typeof now === "number" ? now : Math.floor(Date.now() / 1000)
 
@@ -855,7 +857,14 @@ Item {
 
         // Execute side effects once
         if (leader && (effRes.wanted.length > 0 || effRes.restore.length > 0)) {
-            executeEffects(effRes)
+            // A paused countdown stops at pausedAt, even if wall time has
+            // passed its old deadline. Finishing it early is still partial.
+            var focusClock = typeof countUntil === "number" ? Math.min(t, countUntil) : t
+            if (oldState && oldState.pausedAt !== null) focusClock = Math.min(focusClock, oldState.pausedAt)
+            var focusComplete = oldState && oldState.phase === "focus" && oldState.endsAt !== null
+                && focusClock >= oldState.endsAt && Effects.isFocusEndAtZero(oldState, newState)
+                && !(root.pendingSavedSession && root.pendingSavedSession.partial)
+            executeEffects(effRes, focusComplete)
         }
 
         // A session saved just before this transition (natural end, Finish
@@ -887,7 +896,7 @@ Item {
             var reward = Copy.getSavedNotification(saved.minutes, totals, undefined, saved.partial === true)
             reward.replaceId = overtimeCard
             sendNotificationSpec(reward)
-            if (root.settings.chime !== false) playChime()
+            if (root.settings.chime !== false) playChime(saved.partial ? undefined : root.completionChimeFilePath)
         } else if (leader && overtimeCard) {
             sendNotification("✅ Overtime closed", "", { urgency: "low", replaceId: overtimeCard })
         }
@@ -1151,6 +1160,7 @@ Item {
     function handleCommand(action, now, session) {
         var st = root.timerState
         var target = null
+        var countUntil = now
         // A button from an earlier session's card: never touch this one.
         if (typeof session === "number" && session > 0 && session !== st.startedAt) return
         if (action === "finish" && (st.phase === "overtime" || st.phase === "focus")) {
@@ -1158,7 +1168,8 @@ Item {
             if (res.loggedSession) recordLoggedSession(res.loggedSession)
             target = Object.assign({}, res.state, { awaySince: null })
         } else if (action === "finish-away" && (st.phase === "overtime" || st.phase === "focus")) {
-            var honest = Model.finish(st, root.settings, now, typeof st.awaySince === "number" ? st.awaySince : now)
+            countUntil = typeof st.awaySince === "number" ? st.awaySince : now
+            var honest = Model.finish(st, root.settings, now, countUntil)
             if (honest.loggedSession) recordLoggedSession(honest.loggedSession)
             target = Object.assign({}, honest.state, { awaySince: null })
         } else if (action === "start-break" && st.phase === "ready") {
@@ -1174,7 +1185,7 @@ Item {
             return
         }
         if (!target) return
-        transitionToState(target, now)
+        transitionToState(target, now, countUntil)
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
     }
 
