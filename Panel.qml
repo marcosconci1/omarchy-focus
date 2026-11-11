@@ -59,6 +59,30 @@ Item {
     // The session recordLoggedSession just saved; transitionToState turns it
     // into today's progress on the toast (and a reward on Finish).
     property var pendingSavedSession: null
+
+    // Breakpoint delivery and presence. A due reminder waits until input has
+    // paused for a few seconds (a natural breakpoint), capped at 90 s, and
+    // nothing is delivered while the user is away. Idle is seat-wide, so
+    // every monitor's panel agrees.
+    readonly property int awayAfterSeconds: 300
+    property bool atBreakpoint: inputPause.isIdle
+    property bool away: awayMonitor.isIdle
+    property int nudgeDueSince: 0
+    property int overtimeDueSince: 0
+    onAwayChanged: root.handleAwayChange(root.away)
+
+    IdleMonitor {
+        id: inputPause
+        timeout: 3
+        respectInhibitors: false
+    }
+
+    IdleMonitor {
+        id: awayMonitor
+        timeout: root.awayAfterSeconds
+        // A playing video inhibits idle: watching counts as present.
+        respectInhibitors: true
+    }
     readonly property string displayTime: {
         var phase = root.timerState ? root.timerState.phase : "idle"
         var seconds = phase === "idle"
@@ -382,7 +406,14 @@ Item {
             }
 
             var lastNudged = root.timerState ? (root.timerState.lastNudgedAt || 0) : 0
-            if (Model.shouldNudge(root.timerState, root.settings, now, lastFocusTime, lastNudged)) {
+            var nudgeDue = !root.away && Model.shouldNudge(root.timerState, root.settings, now, lastFocusTime, lastNudged)
+            if (!nudgeDue) {
+                root.nudgeDueSince = 0
+            } else if (!root.nudgeDueSince) {
+                root.nudgeDueSince = now
+            }
+            if (nudgeDue && Model.shouldDeliverNow(root.nudgeDueSince, now, root.atBreakpoint)) {
+                root.nudgeDueSince = 0
                 var updated = Object.assign({}, root.timerState)
                 updated.lastNudgedAt = now
                 root.timerState = updated
@@ -406,8 +437,14 @@ Item {
         // Progressive overtime reminder: every overtimeReminderMinutes of
         // overtime, chime + notification, escalating per level. The level is
         // persisted; the Coordinator claim keeps monitors from both firing it.
-        var rem = Model.overtimeReminder(root.timerState, root.settings, now)
-        if (rem) {
+        var rem = root.away ? null : Model.overtimeReminder(root.timerState, root.settings, now)
+        if (!rem) {
+            root.overtimeDueSince = 0
+        } else if (!root.overtimeDueSince) {
+            root.overtimeDueSince = now
+        }
+        if (rem && Model.shouldDeliverNow(root.overtimeDueSince, now, root.atBreakpoint)) {
+            root.overtimeDueSince = 0
             var updated = Object.assign({}, root.timerState, { overtimeReminderLevel: rem.level })
             root.timerState = updated
             var reminderKey = "overtime:" + root.timerState.startedAt + ":" + rem.level
@@ -1050,7 +1087,11 @@ Item {
         if (action === "finish" && (st.phase === "overtime" || st.phase === "focus")) {
             var res = Model.finish(st, root.settings, now)
             if (res.loggedSession) recordLoggedSession(res.loggedSession)
-            target = res.state
+            target = Object.assign({}, res.state, { awaySince: null })
+        } else if (action === "finish-away" && (st.phase === "overtime" || st.phase === "focus")) {
+            var honest = Model.finish(st, root.settings, now, typeof st.awaySince === "number" ? st.awaySince : now)
+            if (honest.loggedSession) recordLoggedSession(honest.loggedSession)
+            target = Object.assign({}, honest.state, { awaySince: null })
         } else if (action === "start-break" && st.phase === "ready") {
             target = Model.startBreak(st, root.settings, now)
         } else if (action === "start-focus" && st.phase === "idle") {
@@ -1066,6 +1107,37 @@ Item {
         if (!target) return
         transitionToState(target, now)
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
+    }
+
+    // Presence changes. Leaving during a session remembers when (idle began
+    // awayAfterSeconds ago) so Finish can offer to count only until then.
+    // Coming back to overtime gets a welcome with both choices.
+    function handleAwayChange(isAway) {
+        if (!root.stateLoaded || !root.timerState) return
+        var now = Math.floor(Date.now() / 1000)
+        var st = root.timerState
+        if (isAway) {
+            if ((st.phase === "focus" || st.phase === "overtime") && st.pausedAt === null && typeof st.awaySince !== "number") {
+                root.timerState = Object.assign({}, st, { awaySince: now - root.awayAfterSeconds })
+                if (Coordinator.claim("away:" + st.startedAt, now, 60)) persistState()
+            }
+            return
+        }
+        if (typeof st.awaySince !== "number") return
+        var leftAt = st.awaySince
+        root.timerState = Object.assign({}, st, { awaySince: null })
+        if (!Coordinator.claim("back:" + leftAt, now, 3600)) return
+        persistState()
+        if (st.phase !== "overtime") return
+        var all = Model.finish(st, root.settings, now)
+        var honest = Model.finish(st, root.settings, now, leftAt)
+        if (!all.loggedSession || !honest.loggedSession) return
+        var welcome = Copy.getWelcomeBackNotification((now - leftAt) / 60, all.loggedSession.minutes, honest.loggedSession.minutes)
+        // Keep the away time pending for the "Save until I left" button.
+        root.timerState = Object.assign({}, root.timerState, { awaySince: leftAt })
+        persistState()
+        sendNotificationSpec(welcome)
+        if (root.settings.chime !== false) playChime()
     }
 
     function todayIndex() {

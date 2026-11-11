@@ -49,7 +49,7 @@ function harness(settings, state) {
     timerState: Object.assign({}, Model.DEFAULT_STATE, state),
     settings: Model.normalizeSettings(settings),
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
-    logEntries: [], stateLoaded: true, bootSeeded: true,
+    logEntries: [], stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true,
     chimeFilePath: '/plugin/assets/sounds/soft-focus-cue.wav',
     persistState() {}
   };

@@ -74,6 +74,7 @@ function normalizeState(raw) {
     completedFocusMinutes: typeof src.completedFocusMinutes === "number" ? src.completedFocusMinutes : null,
     overtimeSnoozeUntil: typeof src.overtimeSnoozeUntil === "number" ? src.overtimeSnoozeUntil : null,
     overtimeSnoozes: typeof src.overtimeSnoozes === "number" && src.overtimeSnoozes >= 0 ? src.overtimeSnoozes : 0,
+    awaySince: typeof src.awaySince === "number" ? src.awaySince : null,
     focusMinutesSinceLongBreak: typeof src.focusMinutesSinceLongBreak === "number" ? src.focusMinutesSinceLongBreak : 0,
     sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0
   };
@@ -262,10 +263,13 @@ function computeLoggedSession(totalMinutes, minLoggedMinutes, epoch, isPartial =
   return null;
 }
 
-function finish(currentState, settings, now) {
+// countUntil (optional): count focus only up to this moment, e.g. when the
+// user walked away. The break still starts at `now`.
+function finish(currentState, settings, now, countUntil) {
   const st = normalizeState(currentState);
   const s = normalizeSettings(settings);
   const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
+  const until = typeof countUntil === "number" && countUntil < t ? countUntil : t;
 
   let loggedSession = null;
   let accumFocus = st.focusMinutesSinceLongBreak;
@@ -273,7 +277,7 @@ function finish(currentState, settings, now) {
 
   if (st.phase === "focus") {
     // Session interrupted or finished early/on-time
-    const effectiveNow = st.pausedAt !== null ? st.pausedAt : t;
+    const effectiveNow = st.pausedAt !== null ? Math.min(st.pausedAt, until) : until;
     const elapsedSec = st.startedAt !== null ? Math.max(0, effectiveNow - st.startedAt - st.pausedSeconds) : 0;
     const elapsedMinutes = Math.floor(elapsedSec / 60);
     const isEarly = st.endsAt !== null && effectiveNow < st.endsAt;
@@ -283,7 +287,7 @@ function finish(currentState, settings, now) {
   } else if (st.phase === "overtime") {
     // Focus was completed + overtime elapsed
     const plannedMinutes = st.completedFocusMinutes !== null ? st.completedFocusMinutes : s.focusMinutes;
-    const effectiveNow = st.pausedAt !== null ? (st.overtimeSince + (st.pausedRemaining || 0)) : t;
+    const effectiveNow = st.pausedAt !== null ? (st.overtimeSince + (st.pausedRemaining || 0)) : until;
     const overtimeSec = st.overtimeSince !== null ? Math.max(0, effectiveNow - st.overtimeSince) : 0;
     const overtimeMinutes = Math.floor(overtimeSec / 60);
     const totalMinutes = plannedMinutes + overtimeMinutes;
@@ -424,6 +428,14 @@ function overtimeStage(state, settings, now) {
 
 // Today's saved focus (local calendar day) and two gentle milestones for the
 // "saved" notification. Only the last 7 days are considered.
+// Breakpoint delivery (Iqbal & Bailey, CHI '08): a due reminder waits for a
+// pause in the user's input, but never longer than MAX_DEFER_SECONDS.
+const MAX_DEFER_SECONDS = 90;
+
+function shouldDeliverNow(dueSince, now, atBreakpoint) {
+  return !!atBreakpoint || now - dueSince >= MAX_DEFER_SECONDS;
+}
+
 function dayTotals(entries, now) {
   const dayOf = epoch => {
     const d = new Date(epoch * 1000);
@@ -601,6 +613,8 @@ if (typeof module !== "undefined" && module.exports) {
     snoozeOvertime,
     overtimeStage,
     dayTotals,
+    MAX_DEFER_SECONDS,
+    shouldDeliverNow,
     DEFAULT_SETTINGS,
     DEFAULT_STATE,
     DAY_LABELS,

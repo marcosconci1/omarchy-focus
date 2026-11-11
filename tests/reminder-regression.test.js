@@ -23,7 +23,7 @@ function runtime() {
     timerState: Object.assign({}, Model.DEFAULT_STATE),
     settings: Model.normalizeSettings({ nudgeGapMinutes: 45 }),
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
-    logEntries: [], stateLoaded: true, bootSeeded: false,
+    logEntries: [], stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: false,
     persistState() { events.push('persist'); },
     pauseSpotify() { events.push('pause'); }
   };

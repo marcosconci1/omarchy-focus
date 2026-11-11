@@ -10,9 +10,9 @@
 set -eu
 
 case "${1:-}" in
-  finish | snooze | start-break | start-focus) ;;
+  finish | finish-away | snooze | start-break | start-focus) ;;
   *)
-    echo "usage: focus-command.sh finish|snooze|start-break|start-focus" >&2
+    echo "usage: focus-command.sh finish|finish-away|snooze|start-break|start-focus" >&2
     exit 2
     ;;
 esac

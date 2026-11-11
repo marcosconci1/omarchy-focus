@@ -92,7 +92,8 @@ const ACTION_LABELS = Object.freeze({
   "finish": "✅ Finish",
   "snooze": "😴 10 more min",
   "start-break": "☕ Start break",
-  "start-focus": "🎯 Start focus"
+  "start-focus": "🎯 Start focus",
+  "finish-away": "⏪ Save until I left"
 });
 
 function pickFrom(list) {
@@ -168,6 +169,18 @@ function getSnoozeConfirmation(minutes, left) {
     urgency: "low", expireMs: 0, actions: [] };
 }
 
+// Back at the desk during overtime: Finish counts everything, or save only
+// the minutes before you left.
+function getWelcomeBackNotification(awayMinutes, totalNow, totalUntilLeft) {
+  return {
+    title: "👋 Welcome back · away " + Math.max(0, Math.round(awayMinutes)) + " min",
+    body: "Finish saves " + Math.round(totalNow) + " min, or keep it honest with " + Math.round(totalUntilLeft) + " min up to when you left 🙂",
+    urgency: "normal",
+    expireMs: 30000,
+    actions: ["finish", "finish-away"]
+  };
+}
+
 function formatDuration(minutes) {
   const m = Math.max(0, Math.round(minutes || 0));
   if (m < 60) return m + "m";
@@ -213,6 +226,7 @@ if (typeof module !== "undefined" && module.exports) {
     getSnoozeConfirmation,
     formatDuration,
     formatToday,
-    getSavedNotification
+    getSavedNotification,
+    getWelcomeBackNotification
   };
 }

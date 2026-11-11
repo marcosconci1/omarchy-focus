@@ -51,7 +51,7 @@ function harness(state, settings, now, log) {
     timerState: Object.assign({}, Model.DEFAULT_STATE, state),
     settings: Model.normalizeSettings(settings),
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
-    logEntries: (log || []).slice(), stateLoaded: true, bootSeeded: true, lastCommandId: '',
+    logEntries: (log || []).slice(), stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true, lastCommandId: '',
     commandScriptPath: '/plugin/bin/focus-command.sh', chimeFilePath: '/plugin/cue.wav',
     remainingSeconds: 0, pendingSavedSession: null, heatmapCounts: [], logText: '',
     pauseSpotify() {}

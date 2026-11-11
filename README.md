@@ -92,7 +92,9 @@ The same requests work from a keybinding through `bin/focus-command.sh`:
 bind = SUPER CTRL, F, exec, sh ~/.config/omarchy/plugins/io.github.marcosconci.omarchy-focus/bin/focus-command.sh finish
 ```
 
-Requests: `finish`, `snooze`, `start-break`, `start-focus`. Each one only acts when it makes sense for the current phase.
+Requests: `finish`, `finish-away`, `snooze`, `start-break`, `start-focus`.
+
+Reminders respect what you are doing: a due reminder waits for a short pause in your typing (at most 90 s), and nothing is sent while you are away from the computer. Coming back to overtime shows **👋 Welcome back** with **✅ Finish** or **⏪ Save until I left**, which saves only the minutes before you stepped away. Each one only acts when it makes sense for the current phase.
 
 ## Optional Keybindings and Triggers
 

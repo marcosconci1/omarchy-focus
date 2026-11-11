@@ -22,7 +22,7 @@ function runtime(state, settings, time = 1600) {
     timerState: state,
     settings: Model.normalizeSettings(Object.assign({ nudge: false, chime: false, confetti: false }, settings)),
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
-    stateLoaded: true, bootSeeded: true,
+    stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true,
     logEntries: [],
     persistState() { writes.push(JSON.parse(JSON.stringify(root.timerState))); }
   };
