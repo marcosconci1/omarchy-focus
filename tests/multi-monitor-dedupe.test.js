@@ -36,7 +36,7 @@ function monitor(name, clock, coordinator, events, initialState, settings) {
     root, Model, Effects, Copy, console, Coordinator: coordinator,
     Date: { now: () => clock.now * 1000 },
     persistState() {},
-    recordLoggedSession() { events.push(name + ':logged'); },
+    recordLoggedSession(entry) { events.push(name + ':logged'); root.pendingSavedSession = entry; },
     executeEffects(effRes) { events.push(name + ':effects:' + effRes.wanted.length); },
     sendNotification() { events.push(name + ':notification'); },
     playChime() { events.push(name + ':chime'); },
@@ -187,7 +187,7 @@ for (const endOfFocus of ['ready', 'auto', 'overtime']) {
 }
 
 test('confetti is a local visual: every monitor shows it', () => {
-  const settings = { focusMinutes: 30, endOfFocus: 'overtime', confetti: true };
+  const settings = { focusMinutes: 30, endOfFocus: 'auto', confetti: true };
   const start = Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
   const p = pair(Object.assign({ now: 1000 }, start), settings);
   p.tick(2800);

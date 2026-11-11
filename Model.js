@@ -422,6 +422,37 @@ function overtimeStage(state, settings, now) {
   return 1;
 }
 
+// Today's saved focus (local calendar day) and two gentle milestones for the
+// "saved" notification. Only the last 7 days are considered.
+function dayTotals(entries, now) {
+  const dayOf = epoch => {
+    const d = new Date(epoch * 1000);
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  };
+  const today = dayOf(now);
+  const perDay = {};
+  let minutes = 0;
+  let sessions = 0;
+  (entries || []).forEach(e => {
+    if (!e || typeof e.t !== "number" || typeof e.minutes !== "number") return;
+    if (now - e.t > 7 * 86400 || e.t > now + 60) return;
+    const key = dayOf(e.t);
+    perDay[key] = (perDay[key] || 0) + e.minutes;
+    if (key === today) {
+      minutes += e.minutes;
+      sessions += 1;
+    }
+  });
+  let best = sessions > 0;
+  let otherDays = 0;
+  for (const key in perDay) {
+    if (Number(key) === today) continue;
+    otherDays += 1;
+    if (perDay[key] >= minutes) best = false;
+  }
+  return { minutes: minutes, sessions: sessions, bestThisWeek: best && otherDays > 0, firstToday: sessions === 1 };
+}
+
 function getRemainingSeconds(state, now) {
   const st = normalizeState(state);
   const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
@@ -569,6 +600,7 @@ if (typeof module !== "undefined" && module.exports) {
     snoozesLeft,
     snoozeOvertime,
     overtimeStage,
+    dayTotals,
     DEFAULT_SETTINGS,
     DEFAULT_STATE,
     DAY_LABELS,

@@ -56,6 +56,9 @@ Item {
     property int remainingSeconds: 0
     // 0 none .. 3 urgent; drives the bar chip pulse and the edge glow.
     property int overtimeStage: 0
+    // The session recordLoggedSession just saved; transitionToState turns it
+    // into today's progress on the toast (and a reward on Finish).
+    property var pendingSavedSession: null
     readonly property string displayTime: {
         var phase = root.timerState ? root.timerState.phase : "idle"
         var seconds = phase === "idle"
@@ -356,8 +359,14 @@ Item {
         var now = Math.floor(Date.now() / 1000)
         var tickRes = Model.tick(root.timerState, root.settings, now)
         // Both monitors tick into the same completed session; write it once.
-        if (tickRes.loggedSession && Coordinator.claim("log:" + (root.timerState.startedAt || 0), now, 30)) {
-            recordLoggedSession(tickRes.loggedSession)
+        if (tickRes.loggedSession) {
+            if (Coordinator.claim("log:" + (root.timerState.startedAt || 0), now, 30)) {
+                recordLoggedSession(tickRes.loggedSession)
+            } else {
+                // Another monitor wrote it; still celebrate here (confetti
+                // is local), without a second toast (that monitor leads).
+                root.pendingSavedSession = tickRes.loggedSession
+            }
         }
         if (JSON.stringify(root.timerState) !== JSON.stringify(tickRes.state)) {
             transitionToState(tickRes.state, now)
@@ -652,12 +661,14 @@ Item {
         if (spec) sendNotification(spec.title, spec.body, spec)
     }
 
-    function phaseEndNotification(oldState, newState) {
+    function phaseEndNotification(oldState, newState, totals) {
         var settings = Model.normalizeSettings(root.settings)
         var focusMinutes = typeof newState.completedFocusMinutes === "number" ? newState.completedFocusMinutes : settings.focusMinutes
         var breakMinutes = newState.endsAt !== null && newState.startedAt !== null ? (newState.endsAt - newState.startedAt) / 60 : 0
-        sendNotificationSpec(Copy.getPhaseEndNotification(oldState ? oldState.phase : "idle", newState.phase,
-            { focusMinutes: focusMinutes, breakMinutes: breakMinutes }))
+        var spec = Copy.getPhaseEndNotification(oldState ? oldState.phase : "idle", newState.phase,
+            { focusMinutes: focusMinutes, breakMinutes: breakMinutes })
+        if (spec && totals && totals.sessions > 0) spec.body += " — " + Copy.formatToday(totals)
+        sendNotificationSpec(spec)
     }
 
     function setSystemDnd(on) {
@@ -766,15 +777,26 @@ Item {
             executeEffects(effRes)
         }
 
-        // Confetti on reached-zero completed focus block. A local visual in
-        // this monitor's own panel, not a shared side effect: never claimed.
-        if (root.settings.confetti && Effects.isFocusEndAtZero(oldState, newState)) {
+        // A session saved just before this transition (natural end, Finish
+        // or Skip). Consumed here so it is announced exactly once.
+        var saved = root.pendingSavedSession
+        root.pendingSavedSession = null
+        var totals = saved ? Model.dayTotals(root.logEntries, t) : null
+        var phaseEnd = Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")
+
+        // Confetti whenever a session is saved: natural end, Finish or Skip.
+        // A local visual in this monitor's own panel, not a shared effect.
+        if (root.settings.confetti && saved) {
             confettiOverlay.trigger()
         }
 
-        // Notification on phase end
-        if (leader && Effects.isPhaseEnd(oldState ? oldState.phase : "idle", newState ? newState.phase : "idle")) {
-            phaseEndNotification(oldState, newState)
+        // Natural phase ends get their toast (with today's progress when a
+        // session was saved); a Finish gets the reward toast and success cue.
+        if (leader && phaseEnd) {
+            phaseEndNotification(oldState, newState, totals)
+        } else if (leader && saved) {
+            sendNotificationSpec(Copy.getSavedNotification(saved.minutes, totals))
+            if (root.settings.chime !== false) playChime()
         }
 
         // Track lastFocusAt for nudge calculations
@@ -844,6 +866,7 @@ Item {
         var list = root.logEntries ? root.logEntries.slice() : []
         list.push(entry)
         root.logEntries = list
+        root.pendingSavedSession = entry
         var serialized = ""
         for (var i = 0; i < list.length; i++) {
             serialized += JSON.stringify(list[i]) + "\n"

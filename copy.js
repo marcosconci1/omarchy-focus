@@ -168,6 +168,37 @@ function getSnoozeConfirmation(minutes, left) {
     urgency: "low", expireMs: 0, actions: [] };
 }
 
+function formatDuration(minutes) {
+  const m = Math.max(0, Math.round(minutes || 0));
+  if (m < 60) return m + "m";
+  const rest = m % 60;
+  return Math.floor(m / 60) + "h " + (rest < 10 ? "0" : "") + rest + "m";
+}
+
+// "Today: 1h 07m · 2 sessions", plus a milestone when there is one.
+function formatToday(totals) {
+  const t = totals || {};
+  const sessions = t.sessions || 0;
+  let line = "Today: " + formatDuration(t.minutes) + " · " + sessions + (sessions === 1 ? " session" : " sessions");
+  if (t.bestThisWeek) line += " · Best day this week 📈";
+  else if (t.firstToday) line += " · First session today 🌅";
+  return line;
+}
+
+// Reward for saving a session from Finish (or Skip). Praise varies; it is
+// never conditional on doing "enough", and never mentions losing anything.
+function getSavedNotification(minutes, totals, pick) {
+  const praise = ["Nice work ✨", "Locked in 🔒", "That's how it's done 💪", "Another one in the bag 🎯", "Well focused 🌟"];
+  const index = typeof pick === "number" ? Math.abs(pick) % praise.length : Math.floor(Math.random() * praise.length);
+  return {
+    title: "🎉 Saved " + Math.max(0, Math.round(minutes || 0)) + " min",
+    body: praise[index] + " " + formatToday(totals),
+    urgency: "normal",
+    expireMs: 12000,
+    actions: []
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     NUDGE_LINES,
@@ -179,6 +210,9 @@ if (typeof module !== "undefined" && module.exports) {
     ACTION_LABELS,
     getPhaseEndNotification,
     getNudgeNotification,
-    getSnoozeConfirmation
+    getSnoozeConfirmation,
+    formatDuration,
+    formatToday,
+    getSavedNotification
   };
 }
