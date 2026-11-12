@@ -518,6 +518,11 @@ function getWeekStartAnchor(now) {
   return Math.floor(monday.getTime() / 1000);
 }
 
+// Compare civil dates without treating a local day as a fixed 24-hour span.
+function localCivilDay(date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
 function bucketHeatmap(logEntries, minLoggedMinutes, weekStartAnchor) {
   let anchor = weekStartAnchor;
   if (typeof anchor !== "number") {
@@ -529,8 +534,7 @@ function bucketHeatmap(logEntries, minLoggedMinutes, weekStartAnchor) {
   const entries = Array.isArray(logEntries) ? logEntries : [];
   const counts = [0, 0, 0, 0, 0, 0, 0];
   const anchorDate = new Date(anchor * 1000);
-  // Encode local civil dates as UTC midnights so DST cannot shorten or lengthen a day.
-  const anchorDay = Date.UTC(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate());
+  const anchorDay = localCivilDay(anchorDate);
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
@@ -540,7 +544,7 @@ function bucketHeatmap(logEntries, minLoggedMinutes, weekStartAnchor) {
     if (entry.minutes < minMinutes) continue;
     if (entry.t < anchor) continue;
     const date = new Date(entry.t * 1000);
-    const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    const day = localCivilDay(date);
     const dayIndex = (day - anchorDay) / 86400000;
     if (dayIndex >= 0 && dayIndex < 7) {
       counts[dayIndex] += 1;
@@ -548,6 +552,57 @@ function bucketHeatmap(logEntries, minLoggedMinutes, weekStartAnchor) {
   }
 
   return { days: DAY_LABELS.slice(0, 7), counts: counts };
+}
+
+// A local Monday-to-Sunday view of saved focus, with uncapped daily counts.
+function weeklySummary(logEntries, minLoggedMinutes, now) {
+  const epoch = typeof now === "number" ? now : Date.now() / 1000;
+  const today = new Date(epoch > 1e11 ? epoch : epoch * 1000);
+  const weekStart = getWeekStartAnchor(today);
+  const monday = new Date(weekStart * 1000);
+  const todayIndex = (today.getDay() + 6) % 7;
+  const days = [];
+  for (let index = 0; index < 7; index++) {
+    const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index);
+    const month = date.getMonth() + 1;
+    const day = date.getDate();
+    days.push({
+      index: index,
+      label: DAY_LABELS[index],
+      dateKey: date.getFullYear() + "-" + (month < 10 ? "0" : "") + month + "-" + (day < 10 ? "0" : "") + day,
+      dayOfMonth: day,
+      monthIndex: date.getMonth(),
+      startAt: date.getTime() / 1000,
+      isFuture: index > todayIndex,
+      count: 0,
+      minutes: 0
+    });
+  }
+  const entries = Array.isArray(logEntries) ? logEntries : [];
+  const minMinutes = typeof minLoggedMinutes === "number" ? minLoggedMinutes : 0;
+  const anchorDay = localCivilDay(monday);
+  let totalSessions = 0;
+  let totalMinutes = 0;
+  let maxCount = 1;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry || typeof entry.t !== "number" || typeof entry.minutes !== "number") continue;
+    if (!isFinite(entry.t) || entry.t < 0 || !isFinite(entry.minutes) || entry.minutes < 0) continue;
+    if (entry.minutes < minMinutes || entry.t < weekStart) continue;
+    const date = new Date(entry.t * 1000);
+    const day = localCivilDay(date);
+    const index = (day - anchorDay) / 86400000;
+    // The UI may cache now at midnight: later timestamps today still count.
+    if (index >= 0 && index <= todayIndex) {
+      days[index].count += 1;
+      days[index].minutes += entry.minutes;
+      totalSessions += 1;
+      totalMinutes += entry.minutes;
+      maxCount = Math.max(maxCount, days[index].count);
+    }
+  }
+  return { weekStart: weekStart, todayIndex: todayIndex, days: days,
+    totalSessions: totalSessions, totalMinutes: totalMinutes, maxCount: maxCount };
 }
 
 function shouldNudge(arg1, arg2, arg3, arg4, arg5, arg6) {
@@ -639,6 +694,7 @@ if (typeof module !== "undefined" && module.exports) {
     getBucketLevel,
     getWeekStartAnchor,
     bucketHeatmap,
+    weeklySummary,
     shouldNudge
   };
 }
