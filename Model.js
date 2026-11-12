@@ -528,6 +528,9 @@ function bucketHeatmap(logEntries, minLoggedMinutes, weekStartAnchor) {
   const minMinutes = typeof minLoggedMinutes === "number" ? minLoggedMinutes : 0;
   const entries = Array.isArray(logEntries) ? logEntries : [];
   const counts = [0, 0, 0, 0, 0, 0, 0];
+  const anchorDate = new Date(anchor * 1000);
+  // Encode local civil dates as UTC midnights so DST cannot shorten or lengthen a day.
+  const anchorDay = Date.UTC(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate());
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
@@ -535,9 +538,10 @@ function bucketHeatmap(logEntries, minLoggedMinutes, weekStartAnchor) {
       continue;
     }
     if (entry.minutes < minMinutes) continue;
-    const diffSec = entry.t - anchor;
-    if (diffSec < 0) continue;
-    const dayIndex = Math.floor(diffSec / 86400);
+    if (entry.t < anchor) continue;
+    const date = new Date(entry.t * 1000);
+    const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    const dayIndex = (day - anchorDay) / 86400000;
     if (dayIndex >= 0 && dayIndex < 7) {
       counts[dayIndex] += 1;
     }
