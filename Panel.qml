@@ -491,21 +491,10 @@ Item {
     }
 
     function getPhaseColor() {
-        if (!root.timerState) return Commons.Color.foreground
-        switch (root.timerState.phase) {
-            case "focus":
-                return Commons.Color.accent
-            case "shortBreak":
-            case "longBreak":
-                return Commons.Color.muted
-            case "overtime":
-                return Commons.Color.urgent
-            case "ready":
-                return Commons.Color.accent
-            case "idle":
-            default:
-                return Commons.Color.foreground
-        }
+        // The popup is opened for reading and interaction. Keep its timer
+        // bright; subdued phase colors belong only to the toolbar chip.
+        if (root.timerState && root.timerState.phase === "overtime") return Commons.Color.urgent
+        return Commons.Color.foreground
     }
 
     // Path resolution
@@ -1323,7 +1312,7 @@ Item {
                 font.bold: true
                 font.letterSpacing: 1
                 color: root.getPhaseColor()
-                opacity: 0.85
+                opacity: 1.0
                 Layout.alignment: Qt.AlignHCenter
             }
 
@@ -1334,7 +1323,7 @@ Item {
                 font.bold: true
                 font.family: "DejaVu Sans Mono"
                 color: root.getPhaseColor()
-                opacity: (root.timerState && root.timerState.pausedAt !== null) ? 0.6 : 1.0
+                opacity: 1.0
                 Layout.alignment: Qt.AlignHCenter
             }
 
