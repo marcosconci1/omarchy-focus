@@ -53,15 +53,15 @@ function harness(state, settings, now, log) {
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
     logEntries: (log || []).slice(), stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true, lastCommandId: '',
     commandScriptPath: '/plugin/bin/focus-command.sh', chimeFilePath: '/plugin/cue.wav',
-    completionChimeFilePath: '/plugin/arcade-clear.wav',
+    completionChimeFilePath: '/plugin/arcade-clear.wav', expiryChimeFilePath: '/plugin/quiet-breath.wav',
     remainingSeconds: 0, pendingSavedSession: null, heatmapCounts: [], logText: '',
-    pauseSpotify() {},
+    pauseSpotify() { out.push('spotify-pause'); },
     celebrationRequested() { out.push('confetti'); }
   };
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: loadCoordinator(), console: { warn() {}, log() {} },
     Date: Object.assign(function () {}, { now: () => now * 1000 }),
-    persistState() {}, setSystemDnd() {}, pauseSpotify() {}, resumeSpotify() {},
+    persistState() {}, setSystemDnd() {}, pauseSpotify() { out.push('spotify-pause'); }, resumeSpotify() {},
     logFile: { setText() {} },
     confettiOverlay: { trigger() { out.push('confetti'); } },
     runShellCommand(command) { out.push(command); }
@@ -69,7 +69,7 @@ function harness(state, settings, now, log) {
   context.toastProc = { command: [], get running() { return false }, set running(v) { if (v) context.runShellCommand(this.command[2]); } };
   for (const fn of ['executeEffects', 'shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification',
     'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'recordLoggedSession', 'transitionToState', 'updateClock',
-    'handleCommand', 'applyCommandText']) {
+    'handleCommand', 'applyCommandText', 'startOrPause']) {
     vm.runInContext(qmlFunction(fn), context);
   }
   Object.assign(root, { transitionToState: context.transitionToState });
@@ -143,15 +143,30 @@ test('Copy marks partial saves without celebrating', () => {
 
 const audio = out => out.filter(e => typeof e === 'string' && e.includes('then mpv '));
 
-test('Arcade clear plays once when focus reaches zero in every end mode', () => {
+test('Quiet breath plays once when focus reaches zero in every end mode', () => {
   for (const endOfFocus of ['auto', 'ready', 'overtime']) {
     const settings = { focusMinutes: 30, endOfFocus, chime: true };
     const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
     const h = harness(start, settings, start.endsAt, []);
     h.context.updateClock();
     assert.equal(audio(h.out).length, 1, endOfFocus);
-    assert.ok(audio(h.out)[0].includes("'/plugin/arcade-clear.wav'"), endOfFocus);
+    assert.ok(audio(h.out)[0].includes("'/plugin/quiet-breath.wav'"), endOfFocus);
+    assert.ok(!audio(h.out)[0].includes("'/plugin/arcade-clear.wav'"), 'automatic expiry is not a victory fanfare');
     assert.ok(!audio(h.out)[0].includes("'/plugin/cue.wav'"), 'no second soft cue');
+    assert.equal(h.out.filter(e=>e==='spotify-pause').length,1,'Spotify pause remains on the timer-end event');
+  }
+});
+
+test('notification and popup Finish use Arcade clear at the deadline even before the automatic tick', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', chime: true, allowPause: false };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, at(10, 9));
+  for (const source of ['notification', 'popup']) {
+    const h = harness(start, settings, start.endsAt, []);
+    if (source === 'notification') h.context.handleCommand('finish',start.endsAt);
+    else h.context.startOrPause();
+    assert.equal(audio(h.out).length,1,source);
+    assert.ok(audio(h.out)[0].includes("'/plugin/arcade-clear.wav'"),source);
+    assert.ok(!audio(h.out)[0].includes('quiet-breath.wav'),source);
   }
 });
 

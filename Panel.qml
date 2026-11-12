@@ -109,6 +109,7 @@ Item {
     readonly property string chimeFilePath: decodeURIComponent(Qt.resolvedUrl("assets/sounds/soft-focus-cue.wav").toString().replace(/^file:\/\//, ""))
 
     readonly property string completionChimeFilePath: decodeURIComponent(Qt.resolvedUrl("assets/sounds/arcade-clear.wav").toString().replace(/^file:\/\//, ""))
+    readonly property string expiryChimeFilePath: decodeURIComponent(Qt.resolvedUrl("assets/sounds/quiet-breath.wav").toString().replace(/^file:\/\//, ""))
 
     // Inline UI helpers
     component StepperButton: Rectangle {
@@ -756,7 +757,7 @@ Item {
         return true
     }
 
-    function executeEffects(effRes, focusComplete) {
+    function executeEffects(effRes, focusComplete, finishRequested) {
         if (!effRes) return
 
         // 1. DND on/off — via the shell's notifications service, the same
@@ -768,9 +769,10 @@ Item {
             setSystemDnd(false)
         }
 
-        // 2. Completed focus gets the approved fanfare; other cues stay soft.
+        // Automatic focus expiry is a gentle transition, not a reward.
+        // Only an explicit Finish of a complete session gets the fanfare.
         if (effRes.effects.chime) {
-            playChime(focusComplete ? root.completionChimeFilePath : undefined)
+            playChime(focusComplete ? (finishRequested ? root.completionChimeFilePath : root.expiryChimeFilePath) : undefined)
         }
 
         // 3. Spotify pause via MPRIS + fallback
@@ -816,7 +818,7 @@ Item {
         runShellCommand("(" + chimePlaybackCommand(1, filePath) + ") &")
     }
 
-    function transitionToState(newState, now, countUntil) {
+    function transitionToState(newState, now, countUntil, finishRequested) {
         var oldState = root.timerState
         var t = typeof now === "number" ? now : Math.floor(Date.now() / 1000)
 
@@ -853,7 +855,7 @@ Item {
             var focusComplete = oldState && oldState.phase === "focus" && oldState.endsAt !== null
                 && focusClock >= oldState.endsAt && Effects.isFocusEndAtZero(oldState, newState)
                 && !(root.pendingSavedSession && root.pendingSavedSession.partial)
-            executeEffects(effRes, focusComplete)
+            executeEffects(effRes, focusComplete, finishRequested === true)
         }
 
         // A session saved just before this transition (natural end, Finish
@@ -1088,11 +1090,13 @@ Item {
     function startOrPause() {
         var now = Math.floor(Date.now() / 1000)
         var targetState = null
+        var finishRequested = false
         if (root.timerState.phase === "idle") {
             targetState = Model.startFocus(root.timerState, root.settings, now)
         } else if (root.timerState.phase === "ready") {
             targetState = Model.startBreak(root.timerState, root.settings, now)
         } else if (root.timerState.phase === "overtime") {
+            finishRequested = true
             var res = Model.finish(root.timerState, root.settings, now)
             if (res.loggedSession) recordLoggedSession(res.loggedSession)
             targetState = res.state
@@ -1104,13 +1108,14 @@ Item {
             } else {
                 // The primary button is labelled Finish when pause is off.
                 // Honour that action instead of silently ignoring the click.
+                finishRequested = true
                 var finished = Model.finish(root.timerState, root.settings, now)
                 if (finished.loggedSession) recordLoggedSession(finished.loggedSession)
                 targetState = finished.state
             }
         }
         if (targetState) {
-            transitionToState(targetState, now)
+            transitionToState(targetState, now, undefined, finishRequested)
         }
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
     }
@@ -1174,7 +1179,7 @@ Item {
             return
         }
         if (!target) return
-        transitionToState(target, now, countUntil)
+        transitionToState(target, now, countUntil, action === "finish" || action === "finish-away")
         root.remainingSeconds = Model.getRemainingSeconds(root.timerState, now)
     }
 

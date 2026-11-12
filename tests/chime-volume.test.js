@@ -16,6 +16,24 @@ test('the approved Arcade clear completion fanfare is bundled as PCM WAV', () =>
   assert.match(source, /Qt\.resolvedUrl\("assets\/sounds\/arcade-clear\.wav"\)/);
 });
 
+test('the approved Quiet breath expiry cue is bundled as 48 kHz stereo PCM', () => {
+  const audio = readFileSync(new URL('../assets/sounds/quiet-breath.wav', import.meta.url));
+  assert.equal(audio.toString('ascii',0,4),'RIFF');
+  assert.equal(audio.toString('ascii',8,12),'WAVE');
+  const chunks={};
+  for(let offset=12;offset+8<=audio.length;) {
+    const name=audio.toString('ascii',offset,offset+4),size=audio.readUInt32LE(offset+4);
+    chunks[name]=audio.subarray(offset+8,offset+8+size);
+    offset+=8+size+(size%2);
+  }
+  assert.equal(chunks['fmt '].readUInt16LE(0),1,'PCM encoding');
+  assert.equal(chunks['fmt '].readUInt16LE(2),2,'stereo');
+  assert.equal(chunks['fmt '].readUInt32LE(4),48000);
+  assert.equal(chunks['fmt '].readUInt16LE(14),16);
+  assert.ok(Math.abs(chunks.data.length/(48000*2*2)-2.4)<0.02);
+  assert.match(source,/Qt\.resolvedUrl\("assets\/sounds\/quiet-breath\.wav"\)/);
+});
+
 function qmlFunction(name) {
   const start = source.indexOf('    function ' + name + '(');
   assert.notEqual(start, -1, name);

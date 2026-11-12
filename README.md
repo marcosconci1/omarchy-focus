@@ -13,7 +13,7 @@ A pomodoro timer for the Omarchy bar with a compact weekly history panel. Glance
 - **Desktop Side Effects**:
   - Auto-DND: Silences notifications during focus blocks and restores afterward.
   - Spotify Pause: Pauses Spotify playback over MPRIS when focus ends.
-  - Chime: Plays an audible phase-completion chime (`freedesktop complete.oga`) exempt from DND muting.
+  - Sound: Quiet breath gently signals automatic focus expiry (alongside Spotify pause); Arcade clear rewards a completed session saved with Finish. Breaks and reminders keep their soft cue. Bundled audio plays without changing system volume.
   - Multi-Monitor Coordination: Synchronized via state file so side effects trigger exactly once across multi-head setups.
 - **Kind Nudges**: Sends gentle, guilt-free reminders when the workstation has been idle past the configured gap.
 - **Celebratory Confetti**: Brief, click-through confetti across the screen when completing a focus block or logging it with Finish, even with the popup closed. Preview it from Settings → Show confetti.
@@ -60,7 +60,7 @@ Settings can be customized directly in the panel's settings view or configured i
 | `allowPause` | `true` | Allows pausing countdown. When disabled, sessions must complete or end early. |
 | `autoDnd` | `true` | Automatically toggles Do Not Disturb during focus blocks and restores after. |
 | `pauseSpotifyOnFocusEnd` | `true` | Pauses Spotify playback via MPRIS when focus session ends. |
-| `chime` | `true` | Plays a completion chime sound when a countdown reaches zero. |
+| `chime` | `true` | Enables the gentle timer-expiry cue, completed-Finish fanfare, and soft break/reminder cues. |
 | `confetti` | `true` | Shows a brief, click-through desktop celebration upon completing focus. Includes a Preview button. |
 | `nudge` | `true` | Enables gentle, friendly reminders when idle past the nudge gap. |
 | `nudgeGapMinutes` | `90` | Inactive minutes before sending a gentle nudge notification. |
