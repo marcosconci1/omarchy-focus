@@ -1434,91 +1434,16 @@ Item {
                 Layout.bottomMargin: 8
             }
 
-            // Heatmap View: calendar grid, 7 day columns x 6 session slots
-            ColumnLayout {
-                id: heatmapSection
+            // The chosen week-first layout uses actual saved time and exact
+            // counts. The component owns selection and local-day refresh.
+            WeeklyHistory {
                 Layout.fillWidth: true
-                spacing: 6
-
-                Item {
-                    id: heatGrid
-                    Layout.fillWidth: true
-                    readonly property int gap: 6
-                    readonly property real cell: Math.max(8, (width - 6 * gap) / 7)
-                    implicitHeight: 16 + 6 * cell + 5 * gap
-
-                    Repeater {
-                        model: 7
-                        delegate: Item {
-                            id: dayCol
-                            property int dayIdx: index
-                            property int cnt: (root.heatmapCounts && root.heatmapCounts[index]) ? root.heatmapCounts[index] : 0
-                            x: index * (heatGrid.cell + heatGrid.gap)
-                            width: heatGrid.cell
-                            height: heatGrid.height
-
-                            Text {
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                text: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][dayCol.dayIdx]
-                                color: Commons.Color.muted
-                                font.pixelSize: 10
-                            }
-
-                            Repeater {
-                                model: 6
-                                delegate: Rectangle {
-                                    id: tile
-                                    property int slot: index
-                                    property bool filled: slot < dayCol.cnt
-                                    property bool overflow: dayCol.cnt > 6 && slot === 5
-                                    property bool running: filled && !overflow && slot === dayCol.cnt - 1
-                                                           && dayCol.dayIdx === root.todayIndex()
-                                                           && root.timerState && root.timerState.phase === "focus"
-                                    x: 0
-                                    y: 16 + slot * (heatGrid.cell + heatGrid.gap)
-                                    width: heatGrid.cell
-                                    height: heatGrid.cell
-                                    radius: 3
-                                    color: filled ? Commons.Color.accent : Commons.Color.muted
-                                    opacity: filled ? (running ? 0.55 : 1.0) : 0.12
-
-                                    Text {
-                                        visible: tile.overflow
-                                        anchors.centerIn: parent
-                                        text: "+" + (dayCol.cnt - 5)
-                                        font.pixelSize: 9
-                                        color: Commons.Color.background
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Dim line when log is empty
-                Text {
-                    visible: root.isLogEmpty()
-                    text: Copy.EMPTY_HEATMAP_LINE
-                    color: Commons.Color.muted
-                    opacity: 0.6
-                    font.pixelSize: 11
-                    horizontalAlignment: Text.AlignHCenter
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                }
-
-                // Legend line
-                Text {
-                    visible: !root.isLogEmpty()
-                    text: "each block = one session"
-                    color: Commons.Color.muted
-                    font.pixelSize: 10
-                    opacity: 0.8
-                    horizontalAlignment: Text.AlignHCenter
-                    Layout.fillWidth: true
-                    Layout.topMargin: 2
-                }
+                logEntries: root.logEntries
+                minLoggedMinutes: root.settings.minLoggedMinutes
+                timerState: root.timerState
+                foregroundColor: Commons.Color.foreground
+                mutedColor: Commons.Color.muted
+                accentColor: Commons.Color.accent
             }
         }
 

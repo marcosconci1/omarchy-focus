@@ -1,14 +1,14 @@
 # omarchy-focus
 
-A pomodoro timer for the Omarchy bar with a weekly heatmap panel. Glanceable, calm, zero infrastructure, and a little bit human.
+A pomodoro timer for the Omarchy bar with a compact weekly history panel. Glanceable, calm, zero infrastructure, and a little bit human.
 
-`omarchy-focus` lives right in your bar as a clean status chip and unfolds into a detailed panel with a seven-day focus heatmap, flexible timer controls, and unobtrusive desktop side effects. It follows your desktop's live theme tokens automatically (`qs.Commons` colors: background, foreground, accent, muted, and urgent) with no manual palette configuration needed.
+`omarchy-focus` lives right in your bar as a clean status chip and unfolds into a detailed panel with seven-day focus bars, flexible timer controls, and unobtrusive desktop side effects. It follows your desktop's live theme tokens automatically (`qs.Commons` colors: background, foreground, accent, muted, and urgent) with no manual palette configuration needed.
 
 ## Features
 
 - **Glanceable Bar Chip**: Shows phase state and remaining countdown at a glance. Dims gracefully when paused or running overtime.
 - **Pomodoro Cycles**: Focus sessions, short breaks, and long breaks with an ultradian anchor (triggers long break after accumulating 90 minutes of total focus).
-- **Weekly Heatmap**: Visual 7-day (Mon–Sun) log of completed sessions bucketed into 4 intensity tiers (1–14, 15–29, 30–59, and 60+ minutes) across 8 columns plus an overflow column.
+- **Compact Weekly History**: Mon–Sun bars compare saved session counts with no six-session cap. The header totals actual saved minutes and sessions; select a day for its exact count and duration. Future days are marked with a dash. Counts include qualifying partial saves, never an unsaved running session. Select days with a click, Tab, arrows, or h/l; Home/End select Monday/today. Local-date boundaries refresh the view without restarting the shell.
 - **Flexible End-of-Focus**: Choose `overtime` (count up until stopped), `ready` (wait for break trigger), or `auto` (break begins automatically).
 - **Desktop Side Effects**:
   - Auto-DND: Silences notifications during focus blocks and restores afterward.
