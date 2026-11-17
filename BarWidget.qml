@@ -66,6 +66,21 @@ BarWidget {
         }
     }
 
+    // Native glyphs from the same Nerd Font used by Omarchy's bar.
+    // Play/pause match media controls; the mug matches Stay Awake.
+    function getPhaseIcon() {
+        if (!root.timerState) return "󰐊"
+        if (typeof root.timerState.pausedAt === "number") return "󰏤"
+        switch (root.timerState.phase) {
+            case "focus": return "󰔛"
+            case "shortBreak":
+            case "longBreak":
+            case "ready": return ""
+            case "overtime": return "󰔟"
+            default: return "󰐊"
+        }
+    }
+
     // Phase color resolution from Omarchy theme tokens via qs.Commons
     function getPhaseColor() {
         if (!root.timerState) {
@@ -114,11 +129,15 @@ BarWidget {
         anchors.centerIn: parent
         spacing: 6
 
-        // Phase indicator dot
-        Rectangle {
-            width: 8
-            height: 8
-            radius: 4
+        // Phase icon: use the shell's optical alignment and icon-size tokens.
+        OpticalGlyph {
+            id: phaseIcon
+            Layout.preferredWidth: Commons.Style.bar.iconCanvas
+            Layout.preferredHeight: Commons.Style.bar.iconCanvas
+            text: root.getPhaseIcon()
+            fontFamily: root.bar ? root.bar.fontFamily : Commons.Style.font.family
+            fontSize: Commons.Style.bar.iconFont
+            paintedSize: Commons.Style.bar.iconSize
             color: root.getPhaseColor()
             opacity: (root.timerState && root.timerState.pausedAt !== null) ? 0.4 : 1.0
             scale: root.stage > 0 ? 1 + root.glow * 0.5 : 1
