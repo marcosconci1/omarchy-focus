@@ -88,6 +88,7 @@ function monitor(name, clock, coordinator, out, state, settings) {
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: coordinator, console: { warn() {}, log() {} },
     Date: { now: () => clock.now * 1000 },
+    Mpris: { players: { values: [{ identity: 'Spotify', canPlay: true, play() { out.push(name + ':spotify-play'); } }] } },
     persistState() { out.push(name + ':persist'); },
     recordLoggedSession(entry) { out.push(name + ':logged:' + entry.minutes); root.pendingSavedSession = entry; },
     executeEffects() {},
@@ -95,7 +96,7 @@ function monitor(name, clock, coordinator, out, state, settings) {
     runShellCommand(command) { out.push(name + ':shell:' + command); }
   });
   context.toastProc = { command: [], get running() { return false }, set running(v) { if (v) context.runShellCommand(this.command[2]); } };
-  for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'chimePlaybackCommand', 'playChime',
+  for (const fn of ['resumeSpotify', 'shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'chimePlaybackCommand', 'playChime',
     'playChimeTimes', 'phaseEndNotification', 'transitionToState', 'updateClock', 'handleCommand', 'applyCommandText']) {
     vm.runInContext(qmlFunction(fn), context);
   }
@@ -169,6 +170,70 @@ test('a Snooze request silences overtime reminders, confirms quietly and is limi
   const last = s.out.find(e => e.includes('omarchy-notification-send'));
   assert.match(last, /--action '✅ Finish' sh '\/plugin\/bin\/focus-command\.sh' finish/);
   assert.doesNotMatch(last, /snooze/, 'no snooze button once the allowance is used');
+});
+
+test('10 more min resumes Spotify once across monitors, even without a local pause flag', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', pauseSpotifyOnFocusEnd: true };
+  const state = overtimeState(settings);
+  const s = setup(state, settings, 3100);
+  const raw = JSON.stringify({ action: 'snooze', t: 3100, id: 'continue-work', session: state.startedAt });
+  // Shared-state reloads can discard the per-instance Spotify pause flag.
+  for (const panel of [s.a, s.b]) panel.root.effectsState = { lastHandledKey: 'previous', dndActive: true };
+  s.b.applyCommandText(raw);
+  s.a.applyCommandText(raw);
+  s.b.applyCommandText(raw);
+  assert.deepEqual(s.out.filter(e => e.endsWith(':spotify-play')), ['B:spotify-play']);
+  assert.equal(s.out.filter(e => e.includes('playerctl -p') && e.includes(' play ')).length, 1);
+  assert.equal(s.b.root.timerState.phase, 'overtime');
+  assert.equal(s.b.root.timerState.startedAt, state.startedAt);
+  assert.equal(s.b.root.timerState.overtimeSnoozeUntil, 3700);
+  assert.equal(s.b.root.timerState.overtimeSnoozes, 1);
+  assert.equal(s.out.filter(e => e.includes(':logged:')).length, 0);
+});
+
+test('disabled Spotify integration leaves playback alone when snoozing', () => {
+  const settings = { endOfFocus: 'overtime', pauseSpotifyOnFocusEnd: false };
+  const s = setup(overtimeState(settings), settings, 3100);
+  s.a.applyCommandText(request('snooze', 3100));
+  assert.equal(s.a.root.timerState.overtimeSnoozes, 1);
+  assert.ok(!s.out.some(e => e.includes('spotify-play') || e.includes('playerctl -p')));
+});
+
+test('stale, wrong-session, invalid-phase and exhausted snoozes never resume Spotify', () => {
+  const settings = { endOfFocus: 'overtime', pauseSpotifyOnFocusEnd: true };
+  const state = overtimeState(settings);
+  const cases = [
+    { state, request: { action: 'snooze', t: 2979, id: 'stale' } },
+    { state, request: { action: 'snooze', t: 3100, id: 'old-session', session: state.startedAt - 1 } },
+    { state: { ...state, overtimeSnoozes: 2 }, request: { action: 'snooze', t: 3100, id: 'exhausted' } },
+    ...['idle', 'focus', 'shortBreak', 'longBreak', 'ready'].map(phase => ({
+      state: { ...state, phase }, request: { action: 'snooze', t: 3100, id: phase }
+    }))
+  ];
+  for (const c of cases) {
+    const s = setup(c.state, settings, 3100);
+    s.a.applyCommandText(JSON.stringify(c.request));
+    s.b.applyCommandText(JSON.stringify(c.request));
+    assert.deepEqual(s.out, [], c.request.id);
+  }
+});
+
+test('each accepted snooze resumes through playerctl even when MPRIS is unavailable and chime is off', () => {
+  const settings = { endOfFocus: 'overtime', pauseSpotifyOnFocusEnd: true, chime: false };
+  const s = setup(overtimeState(settings), settings, 3100);
+  s.a.Mpris = undefined;
+  s.a.root.effectsState = { spotifyPausedByUs: true };
+  for (const [i, time] of [3100, 3700].entries()) {
+    s.clock.now = time;
+    s.a.applyCommandText(request('snooze', time, 'snooze-' + i));
+    assert.equal(s.a.root.timerState.overtimeSnoozes, i + 1);
+    assert.equal(s.a.root.effectsState.spotifyPausedByUs, false);
+    assert.equal(s.out.filter(e => e.includes('playerctl -p') && e.includes(' play ')).length, i + 1);
+  }
+  s.clock.now = 4300;
+  s.a.applyCommandText(request('snooze', 4300, 'third'));
+  assert.equal(s.out.filter(e => e.includes('playerctl -p')).length, 2);
+  assert.ok(!s.out.some(e => e.includes('mpv ')));
 });
 
 test('phase-end notifications are emoji-led and carry the next step as a button', () => {

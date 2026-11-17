@@ -1174,6 +1174,12 @@ Item {
             var snoozed = Model.snoozeOvertime(st, now)
             if (!snoozed) return
             root.timerState = Object.assign({}, st, snoozed)
+            // This is an explicit request to keep working. Do not depend on
+            // the local pause flag: shared-state reloads can discard it.
+            if (root.settings.pauseSpotifyOnFocusEnd !== false) {
+                resumeSpotify()
+                root.effectsState = Object.assign({}, root.effectsState, { spotifyPausedByUs: false })
+            }
             persistState()
             sendNotificationSpec(Copy.getSnoozeConfirmation(Model.SNOOZE_MINUTES, Model.snoozesLeft(snoozed)))
             return
