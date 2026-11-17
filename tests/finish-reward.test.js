@@ -61,7 +61,7 @@ function harness(state, settings, now, log) {
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: loadCoordinator(), console: { warn() {}, log() {} },
     Date: Object.assign(function () {}, { now: () => now * 1000 }),
-    persistState() {}, setSystemDnd() {}, pauseSpotify() { out.push('spotify-pause'); }, resumeSpotify() {},
+    persistState() {}, setSystemDnd() {}, pauseSpotify() { out.push('spotify-pause'); }, resumeSpotify() { out.push('spotify-play'); },
     logFile: { setText() {} },
     confettiOverlay: { trigger() { out.push('confetti'); } },
     runShellCommand(command) { out.push(command); }
@@ -73,7 +73,7 @@ function harness(state, settings, now, log) {
     vm.runInContext(qmlFunction(fn), context);
   }
   Object.assign(root, { transitionToState: context.transitionToState });
-  return { root, out, context };
+  return { root, out, context, at(t) { now = t; context.updateClock(); } };
 }
 
 const notifications = out => out.filter(e => typeof e === 'string' && e.includes('omarchy-notification-send'));
@@ -155,6 +155,32 @@ test('Quiet breath plays once when focus reaches zero in every end mode', () => 
     assert.ok(!audio(h.out)[0].includes("'/plugin/cue.wav'"), 'no second soft cue');
     assert.equal(h.out.filter(e=>e==='spotify-pause').length,1,'Spotify pause remains on the timer-end event');
   }
+});
+
+test('Spotify pauses at expiry and each new prompt, and resumes for each accepted continuation', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5,
+    pauseSpotifyOnFocusEnd: true, chime: false, nudge: false };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
+  const h = harness(start, settings, start.endsAt, []);
+  const playback = () => h.out.filter(e => e === 'spotify-pause' || e === 'spotify-play');
+  h.context.updateClock();
+  assert.deepEqual(playback(), ['spotify-pause'], 'the initial focus-end prompt pauses Spotify');
+  h.context.handleCommand('snooze', 2801, start.startedAt);
+  assert.deepEqual(playback(), ['spotify-pause', 'spotify-play']);
+  h.at(3400);
+  assert.equal(playback().length, 2, 'no pause before the extension expires');
+  h.at(3401);
+  assert.deepEqual(playback(), ['spotify-pause', 'spotify-play', 'spotify-pause'], 'the next prompt pauses it again');
+  h.context.updateClock();
+  assert.equal(playback().length, 3, 'no duplicate pause on the next tick');
+  h.context.handleCommand('snooze', 3402, start.startedAt);
+  assert.deepEqual(playback(), ['spotify-pause', 'spotify-play', 'spotify-pause', 'spotify-play']);
+  h.at(4002);
+  assert.deepEqual(playback(), ['spotify-pause', 'spotify-play', 'spotify-pause', 'spotify-play', 'spotify-pause']);
+  assert.equal(h.root.timerState.phase, 'overtime');
+  assert.equal(h.root.timerState.startedAt, start.startedAt);
+  assert.equal(h.root.timerState.overtimeSnoozes, 2);
+  assert.equal(h.root.logEntries.length, 0, 'continuing never banks or restarts the session');
 });
 
 test('notification and popup Finish use Arcade clear at the deadline even before the automatic tick', () => {

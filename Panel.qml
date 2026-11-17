@@ -453,6 +453,12 @@ Item {
             root.timerState = updated
             var reminderKey = "overtime:" + root.timerState.startedAt + ":" + rem.level
             if (Coordinator.claim(reminderKey, now, 86400)) {
+                // Each delivered decision prompt interrupts playback again;
+                // an accepted "10 more min" resumes it until the next one.
+                if (root.settings.pauseSpotifyOnFocusEnd !== false) {
+                    root.pauseSpotify()
+                    root.effectsState = Object.assign({}, root.effectsState, { spotifyPausedByUs: true })
+                }
                 persistState()
                 var completed = typeof root.timerState.completedFocusMinutes === "number"
                     ? root.timerState.completedFocusMinutes

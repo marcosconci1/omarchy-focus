@@ -12,7 +12,7 @@ A pomodoro timer for the Omarchy bar with a compact weekly history panel. Glance
 - **Flexible End-of-Focus**: Choose `overtime` (count up until stopped), `ready` (wait for break trigger), or `auto` (break begins automatically).
 - **Desktop Side Effects**:
   - Auto-DND: Silences notifications during focus blocks and restores afterward.
-  - Spotify Pause: Pauses Spotify playback over MPRIS when focus ends. Choosing **😴 10 more min** resumes Spotify while continuing the same overtime session and snoozing reminders. Turning Spotify integration off leaves playback untouched.
+  - Spotify Pause: Pauses Spotify playback over MPRIS when focus ends and again at each delivered overtime decision prompt. Choosing **😴 10 more min** resumes Spotify while continuing the same overtime session and snoozing reminders; when the next prompt arrives, playback pauses again. Turning Spotify integration off leaves playback untouched.
   - Sound: Quiet breath gently signals automatic focus expiry (alongside Spotify pause); Arcade clear rewards a completed session saved with Finish. Breaks and reminders keep their soft cue. Bundled audio plays without changing system volume.
   - Multi-Monitor Coordination: Synchronized via state file so side effects trigger exactly once across multi-head setups.
 - **Kind Nudges**: Sends gentle, guilt-free reminders when the workstation has been idle past the configured gap.

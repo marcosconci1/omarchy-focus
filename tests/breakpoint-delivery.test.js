@@ -76,9 +76,11 @@ test('an overtime reminder is held while you type and lands at the next pause', 
   h.root.atBreakpoint = false;
   h.at(3100); h.at(3130); h.at(3160);
   assert.deepEqual(toasts(h.out), [], 'held while typing');
+  assert.ok(!h.out.includes('pause'), 'do not pause Spotify before delivering the prompt');
   h.root.atBreakpoint = true;
   h.at(3161);
   assert.equal(toasts(h.out).length, 1);
+  assert.equal(h.out.filter(e => e === 'pause').length, 1, 'pause with the delivered prompt');
   assert.ok(toasts(h.out)[0].includes('6 min of overtime'), toasts(h.out)[0]);
   // If you never pause, it still arrives after 90 s.
   h.out.length = 0;

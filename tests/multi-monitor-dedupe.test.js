@@ -102,12 +102,23 @@ test('each overtime reminder level fires once across monitors', () => {
   const overtime = Model.tick(start, settings, 2800).state;
   const p = pair(Object.assign({ now: 2800 }, overtime), settings);
   p.tick(2800 + 5 * 60);
-  assert.deepEqual(kinds(p.events), ['notification', 'chime']);
+  assert.deepEqual(kinds(p.events), ['pause', 'notification', 'chime']);
   p.events.length = 0;
   p.tick(2800 + 5 * 60 + 1);
   assert.deepEqual(p.events, []);
   p.tick(2800 + 10 * 60);
-  assert.deepEqual(kinds(p.events), ['notification', 'chime']);
+  assert.deepEqual(kinds(p.events), ['pause', 'notification', 'chime']);
+});
+
+test('disabled Spotify integration does not pause at overtime prompts on either monitor', () => {
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5,
+    pauseSpotifyOnFocusEnd: false };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
+  const overtime = Model.tick(start, settings, 2800).state;
+  const p = pair(Object.assign({ now: 2800 }, overtime), settings);
+  p.tick(3100);
+  p.tick(3400);
+  assert.deepEqual(kinds(p.events), ['notification', 'chime', 'notification', 'chime']);
 });
 
 test('Coordinator.js is one shared instance for every Panel in a Quickshell process', {

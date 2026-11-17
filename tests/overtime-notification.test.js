@@ -44,6 +44,7 @@ test('overtime reminders stay on screen; the last level waits to be dismissed', 
 
 function harness(settings, state) {
   const commands = [];
+  const pauses = [];
   let now = state.overtimeSince;
   const root = {
     timerState: Object.assign({}, Model.DEFAULT_STATE, state),
@@ -51,7 +52,8 @@ function harness(settings, state) {
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
     logEntries: [], stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true,
     chimeFilePath: '/plugin/assets/sounds/soft-focus-cue.wav',
-    persistState() {}
+    persistState() {},
+    pauseSpotify() { pauses.push(now); }
   };
   const context = vm.createContext({
     root, Model, Effects, Copy, console: { warn() {}, log() {} }, Coordinator: loadCoordinator(),
@@ -64,7 +66,7 @@ function harness(settings, state) {
     vm.runInContext(qmlFunction(name), context);
   }
   root.transitionToState = context.transitionToState;
-  return { commands, context, at(t) { now = t; context.updateClock(); } };
+  return { commands, pauses, context, at(t) { now = t; context.updateClock(); } };
 }
 
 test('the real reminder path sends the rich, longer-lived notification and its cue', () => {
@@ -86,6 +88,7 @@ test('the real reminder path sends the rich, longer-lived notification and its c
   assert.doesNotMatch(last, / -t /, 'critical toasts persist; no timeout');
   assert.ok(last.includes('45 min'), 'Finish would save 30 + 15 min: ' + last);
   assert.equal(lastCue.match(/then mpv /g).length, 3);
+  assert.deepEqual(h.pauses, [3100, 3700], 'each delivered prompt pauses Spotify');
 });
 
 test('other notifications keep their short, low-urgency toasts', () => {

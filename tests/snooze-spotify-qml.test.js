@@ -9,10 +9,12 @@ const panel = readFileSync(new URL('../Panel.qml', import.meta.url), 'utf8');
 function qmlFunction(name) {
   const start = panel.indexOf('    function ' + name + '(');
   assert.ok(start >= 0, name);
-  return panel.slice(start, panel.indexOf('\n    }', start) + 6);
+  // Inject only the wall-clock seam; execute the actual routing in Qt.
+  return panel.slice(start, panel.indexOf('\n    }', start) + 6)
+    .replace('Math.floor(Date.now() / 1000)', 'root.testNow');
 }
 
-test('real Qt notification handler resumes Spotify only for an accepted, enabled snooze', () => {
+test('real Qt repeats pause-prompt-resume while enforcing snooze request guards', () => {
   const scratch = process.env.TMPDIR || join(homedir(), '.hermes/cache/scratch');
   mkdirSync(scratch, { recursive: true });
   const dir = mkdtempSync(join(scratch, 'snooze-spotify-'));
@@ -35,15 +37,26 @@ ShellRoot {
     property string lastCommandId: ""
     property var commands: []
     property int writes: 0
+    property double testNow: 0
+    property bool atBreakpoint: true
+    property bool away: false
+    property int nudgeDueSince: 0
+    property int overtimeDueSince: 0
+    property int remainingSeconds: 0
+    property int overtimeStage: 0
+    property int prompts: 0
     function persistState() { root.writes++ }
     function sendNotificationSpec(spec) {}
+    function sendOvertimeCard(spec) { root.prompts++ }
+    function transitionToState(state, now) { root.timerState = state }
     function runShellCommand(command) { root.commands.push(command) }
-    ${['resumeSpotify', 'handleCommand', 'applyCommandText'].map(qmlFunction).join('\n')}
+    ${['pauseSpotify', 'resumeSpotify', 'handleCommand', 'applyCommandText', 'updateClock'].map(qmlFunction).join('\n')}
     function request(id, now, session) {
         applyCommandText(JSON.stringify({action:"snooze",id:id,t:now,session:session}))
     }
     Component.onCompleted: {
         var now = Math.floor(Date.now() / 1000)
+        root.testNow = now
         root.settings = Model.normalizeSettings({focusMinutes:30,endOfFocus:"overtime",pauseSpotifyOnFocusEnd:true,chime:false})
         var overtime = Model.tick(Model.startFocus(Model.DEFAULT_STATE, root.settings, now - 1800), root.settings, now).state
         root.timerState = overtime
@@ -66,7 +79,24 @@ ShellRoot {
         root.settings = Object.assign({}, root.settings, {pauseSpotifyOnFocusEnd:false})
         request("disabled", now, overtime.startedAt)
         var disabled = root.commands.length === 1 && root.writes === 2 && root.timerState.overtimeSnoozes === 1
-        console.log("SNOOZE_SPOTIFY_RESULT " + JSON.stringify({accepted:accepted,rejected:rejected,disabled:disabled}))
+        root.settings = Object.assign({}, root.settings, {pauseSpotifyOnFocusEnd:true,nudge:false,overtimeReminderMinutes:5})
+        root.timerState = overtime
+        root.commands = []
+        root.testNow = now
+        request("cycle-first", now, overtime.startedAt)
+        root.testNow = now + 599
+        updateClock()
+        var held = root.commands.length === 1 && root.prompts === 0
+        root.testNow = now + 600
+        updateClock()
+        updateClock()
+        request("cycle-second", root.testNow, overtime.startedAt)
+        root.testNow = now + 1200
+        updateClock()
+        var kinds = root.commands.map(function(cmd) { return cmd.indexOf(" pause ") >= 0 ? "pause" : cmd.indexOf(" play ") >= 0 ? "play" : "other" })
+        var cycle = held && JSON.stringify(kinds) === JSON.stringify(["play","pause","play","pause"])
+            && root.prompts === 2 && root.timerState.phase === "overtime" && root.timerState.overtimeSnoozes === 2
+        console.log("SNOOZE_SPOTIFY_RESULT " + JSON.stringify({accepted:accepted,rejected:rejected,disabled:disabled,cycle:cycle}))
         Qt.callLater(Qt.quit)
     }
 }`);
@@ -81,7 +111,7 @@ ShellRoot {
     const line = output.split('\n').find(line => line.includes('SNOOZE_SPOTIFY_RESULT '));
     assert.ok(line, output);
     const result = JSON.parse(line.slice(line.indexOf('SNOOZE_SPOTIFY_RESULT ') + 'SNOOZE_SPOTIFY_RESULT '.length));
-    assert.deepEqual(result, { accepted: true, rejected: true, disabled: true });
+    assert.deepEqual(result, { accepted: true, rejected: true, disabled: true, cycle: true }, output);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
