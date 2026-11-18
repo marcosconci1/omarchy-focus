@@ -77,7 +77,7 @@ Settings can be customized directly in the panel's settings view or configured i
 
 ## Notification Buttons
 
-Notifications carry the next step as a button, so you rarely need to open the panel:
+Notifications carry the next step as a button, so you rarely need to open the panel. Overtime decision cards (Finish / 10 more min) and their replacement confirmations use Omarchy's native action-notification route, so Do Not Disturb cannot hide the choice or leave an obsolete card on screen. This does not disable global DND; ordinary progress messages still respect it. Continue resumes Spotify when its integration is enabled.
 
 | Notification | Buttons |
 | :--- | :--- |

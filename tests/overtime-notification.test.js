@@ -77,14 +77,14 @@ test('the real reminder path sends the rich, longer-lived notification and its c
 
   h.at(2800 + 5 * 60);
   const [first, firstCue] = h.commands;
-  assert.match(first, /omarchy-notification-send -p --app-name 'Focus' -u normal -t 30000 '⏳ 5 min of overtime' '/);
-  assert.match(first, /notify-send -a 'Focus' -u normal -t 30000 '⏳ 5 min of overtime'/);
+  assert.match(first, /omarchy-notification-send -p --app-name 'omarchy-action' -u normal -t 30000 '⏳ 5 min of overtime' '/);
+  assert.match(first, /notify-send -a 'omarchy-action' -u normal -t 30000 '⏳ 5 min of overtime'/);
   assert.match(firstCue, /--volume=100 /);
 
   h.commands.length = 0;
   h.at(2800 + 15 * 60);
   const [last, lastCue] = h.commands;
-  assert.match(last, /omarchy-notification-send -p --app-name 'Focus' -u critical '🛑 15 min of overtime' '/);
+  assert.match(last, /omarchy-notification-send -p --app-name 'omarchy-action' -u critical '🛑 15 min of overtime' '/);
   assert.doesNotMatch(last, / -t /, 'critical toasts persist; no timeout');
   assert.ok(last.includes('45 min'), 'Finish would save 30 + 15 min: ' + last);
   assert.equal(lastCue.match(/then mpv /g).length, 3);

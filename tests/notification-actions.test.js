@@ -172,6 +172,44 @@ test('a Snooze request silences overtime reminders, confirms quietly and is limi
   assert.doesNotMatch(last, /snooze/, 'no snooze button once the allowance is used');
 });
 
+test('overtime decision cards pass the actual Omarchy DND filter with both actions intact', () => {
+  const delivery = vm.createContext({});
+  const policy = readFileSync('/usr/share/omarchy/shell/plugins/notifications/Delivery.js', 'utf8')
+    .replace(/^\.(pragma|import).*\n/gm, '');
+  vm.runInContext(policy, delivery);
+  for (const busy of [false, true]) {
+    const settings = { focusMinutes: 30, endOfFocus: 'overtime' };
+    const state = overtimeState(settings);
+    const s = setup(state, settings, 3100);
+    if (busy) Object.defineProperty(s.a.toastProc, 'running', { get: () => true });
+    s.a.sendOvertimeCard(Copy.getPhaseEndNotification('focus', 'overtime', { focusMinutes: 30 }));
+    const command = s.out.find(e => e.includes('omarchy-notification-send'));
+    const app = command.match(/--app-name '([^']+)'/)[1];
+    assert.equal(delivery.quietReason({ app, urgency: 1 }, true), '', 'DND must not hide a decision card; busy=' + busy);
+    assert.ok(command.includes(`--action '✅ Finish' sh '${SCRIPT_PATH}' finish ${state.startedAt}`), command);
+    assert.ok(command.includes(`--action '😴 10 more min' sh '${SCRIPT_PATH}' snooze ${state.startedAt}`), command);
+    assert.match(command, / -u normal /, 'do not fake critical urgency to get through DND');
+  }
+});
+
+test('decision replacements pass DND while ordinary Focus messages continue to respect it', () => {
+  const delivery = vm.createContext({});
+  vm.runInContext(readFileSync('/usr/share/omarchy/shell/plugins/notifications/Delivery.js', 'utf8')
+    .replace(/^\.(pragma|import).*\n/gm, ''), delivery);
+  const s = setup(overtimeState({ endOfFocus: 'overtime' }), {}, 3100);
+  for (const options of [{ replaceId: 53 }, {}, { replaceId: 0 }, { replaceId: -1 }, { replaceId: NaN }, { urgency: 'critical' }]) {
+    s.out.length = 0;
+    s.a.sendNotification('Focus routing test', 'No live notification', options);
+    const command = s.out.find(e => e.includes('omarchy-notification-send'));
+    const app = command.match(/--app-name '([^']+)'/)[1];
+    const replacing = options.replaceId === 53;
+    assert.equal(app, replacing ? 'omarchy-action' : 'Focus');
+    assert.equal(delivery.quietReason({ app, urgency: 2 }, true), replacing ? '' : 'silenced');
+    assert.equal(delivery.quietReason({ app, urgency: 2 }, false), '');
+    assert.doesNotMatch(command, /setDnd/, 'never disable global DND to show a card');
+  }
+});
+
 test('10 more min resumes Spotify once across monitors, even without a local pause flag', () => {
   const settings = { focusMinutes: 30, endOfFocus: 'overtime', pauseSpotifyOnFocusEnd: true };
   const state = overtimeState(settings);
@@ -289,7 +327,7 @@ test('omarchy-notification-send turns the generated command into D-Bus actions',
     chmodSync(join(bin, 'busctl'), 0o755);
     const s = setup(overtimeState({ focusMinutes: 30, endOfFocus: 'overtime' }), {}, 3100);
     s.a.sendNotification("⏳ 5 min of overtime", "It's fine ✨", {
-      urgency: 'normal', expireMs: 30000, actions: ['finish', 'snooze']
+      urgency: 'normal', expireMs: 30000, actions: ['finish', 'snooze'], track: true
     });
     const command = s.out.at(-1).replace(/^A:shell:/, '');
     const capture = join(dir, 'argv.txt');
@@ -299,6 +337,7 @@ test('omarchy-notification-send turns the generated command into D-Bus actions',
     assert.equal(run.status, 0, run.stderr);
     assert.ok(existsSync(capture), 'busctl was called: ' + run.stderr);
     const argv = readFileSync(capture, 'utf8');
+    assert.ok(argv.includes('omarchy-action'), 'native action sender bypasses DND: ' + argv);
     assert.ok(argv.includes('⏳ 5 min of overtime'), argv);
     assert.ok(argv.includes("It's fine ✨"), argv);
     assert.match(argv, /✅ Finish/);
@@ -368,6 +407,6 @@ test('overtime keeps one card: reminders replace it and Finish turns it into the
   s.out.length = 0;
   s.a.handleCommand('finish', 2800 + 610);
   const reward = s.out.find(e => e.includes('🎉 Saved'));
-  assert.match(reward, /omarchy-notification-send -r 53 --app-name 'Focus' -u normal/);
+  assert.match(reward, /omarchy-notification-send -r 53 --app-name 'omarchy-action' -u normal/);
   assert.equal(s.a.root.timerState.reminderToastId, null, 'the card id ends with overtime');
 });

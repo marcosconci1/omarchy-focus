@@ -685,14 +685,18 @@ Item {
         var expire = urgency !== "critical" && opts.expireMs > 0 ? " -t " + Math.round(opts.expireMs) : ""
         var replace = typeof opts.replaceId === "number" && opts.replaceId > 0 ? " -r " + Math.round(opts.replaceId) : ""
         var track = opts.track === true && !toastProc.running
+        // Overtime decisions must stay actionable while focus DND is on.
+        // Native Omarchy action cards bypass quiet; include their replacement
+        // confirmations so DND cannot leave an obsolete decision on screen.
+        var appName = opts.track === true || replace !== "" ? "omarchy-action" : "Focus"
         var cleanTitle = Effects.sanitizeNotifyText(title || "omarchy-focus") || "omarchy-focus"
         var cleanMsg = Effects.sanitizeNotifyText(message || "")
         var texts = " " + shellQuote(cleanTitle) + " " + shellQuote(cleanMsg)
         var cmd = "if command -v omarchy-notification-send >/dev/null 2>&1; then " +
-                  "omarchy-notification-send" + (track ? " -p" : "") + replace + " --app-name 'Focus' -u " + urgency + expire + texts +
+                  "omarchy-notification-send" + (track ? " -p" : "") + replace + " --app-name " + shellQuote(appName) + " -u " + urgency + expire + texts +
                   notificationActionArgs(opts.actions, opts.session) + "; " +
                   "elif command -v notify-send >/dev/null 2>&1; then " +
-                  "notify-send -a 'Focus' -u " + urgency + expire + texts + "; " +
+                  "notify-send -a " + shellQuote(appName) + " -u " + urgency + expire + texts + "; " +
                   "fi"
         if (cleanMsg.length <= 80) {
             console.warn("[omarchy-focus] notify: enqueued (" + urgency + ") | title:", cleanTitle, "| message:", cleanMsg)
