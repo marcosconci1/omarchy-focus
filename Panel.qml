@@ -171,12 +171,9 @@ Item {
         }
     }
 
-    // Label + optional helper stacked with no gap; control centered on the block.
-    // Label (+ optional helper) on the left, control right-aligned. Built on
-    // anchors, not a layout: a wrapping helper Text reports its UNWRAPPED
-    // line as implicit width, which inflates the row past the card and pushes
-    // the control off the visible area (toggles ended up unclickable). With
-    // anchors the text column is exactly the space left of the control.
+    // Compact aligned row: controls sit beside labels, full-width help below.
+    // Anchors constrain wrapping text so its implicit width cannot push a
+    // control outside the popup. Vertical padding separates adjacent settings.
     component SettingRow: Item {
         id: srow
         property string label: ""
@@ -184,19 +181,24 @@ Item {
         default property alias control: slot.data
         Layout.fillWidth: true
         Layout.minimumHeight: 46
-        implicitHeight: Math.max(46, labelCol.implicitHeight)
+        implicitHeight: Math.max(46, header.height + (helperText.visible ? 5 + helperText.implicitHeight : 0) + 20)
 
-        Column {
-            id: labelCol
+        Item {
+            id: header
             anchors.left: parent.left
-            anchors.right: slot.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: 10
+            height: Math.max(labelText.implicitHeight, slot.implicitHeight)
 
             Text {
-                width: labelCol.width
+                id: labelText
+                anchors.left: parent.left
+                anchors.right: slot.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
                 text: srow.label
+                textFormat: Text.PlainText
                 color: Commons.Color.foreground
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
@@ -204,21 +206,27 @@ Item {
                 Accessible.name: srow.label
                 Accessible.description: srow.helper
             }
-            Text {
-                width: labelCol.width
-                visible: srow.helper !== ""
-                text: srow.helper
-                color: Commons.Color.muted
-                font.pixelSize: 11
-                wrapMode: Text.WordWrap
+
+            Row {
+                id: slot
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
             }
         }
 
-        Row {
-            id: slot
+        Text {
+            id: helperText
+            anchors.left: parent.left
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
+            anchors.top: header.bottom
+            anchors.topMargin: 5
+            visible: srow.helper !== ""
+            text: srow.helper
+            textFormat: Text.PlainText
+            color: Commons.Color.muted
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
         }
     }
 
@@ -1688,10 +1696,9 @@ Item {
                     ToggleSwitch { checked: root.settings.nudge; onToggled: (st) => root.updateSetting("nudge", st) }
                 }
                 SettingRow {
-                    label: "after " + root.settings.nudgeGapMinutes + " min without a session"
-                    helper: ""
+                    label: "Remind after"
+                    helper: "Without a focus session."
                     visible: root.settings.nudge
-                    Layout.leftMargin: 16
                     Stepper {
                         suffix: "min"
                         minimum: 15

@@ -9,6 +9,7 @@ A pomodoro timer for the Omarchy bar with a compact weekly history panel. Glance
 - **Glanceable Bar Chip**: Native Omarchy/Nerd Font icons distinguish standby (play), focus (stopwatch), short/long breaks and ready-for-break (coffee mug), paused (pause bars), and overtime (hourglass), alongside the countdown. Uses the shell's optical glyph alignment and icon-size tokens; existing theme colours, pause dimming, and overtime breathing remain unchanged.
 - **Pomodoro Cycles**: Focus sessions, short breaks, and long breaks with an ultradian anchor (triggers long break after accumulating 90 minutes of total focus).
 - **Compact Weekly History**: Mon–Sun bars compare saved session counts with no six-session cap. The header totals actual saved minutes and sessions; select a day for its exact count and duration. Future days are marked with a dash. Counts include qualifying partial saves, never an unsaved running session. Select days with a click, Tab, arrows, or h/l; Home/End select Monday/today. Local-date boundaries refresh the view without restarting the shell.
+- **Readable Settings**: Controls align with their labels, helper text uses the full row width, and consistent padding separates settings. Reminder thresholds show their duration once, beside a concise “Remind after” label.
 - **Flexible End-of-Focus**: Choose `overtime` (count up until stopped), `ready` (wait for break trigger), or `auto` (break begins automatically).
 - **Desktop Side Effects**:
   - Auto-DND: Silences notifications during focus blocks and restores afterward.
