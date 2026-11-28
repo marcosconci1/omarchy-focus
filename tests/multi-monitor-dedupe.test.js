@@ -82,6 +82,19 @@ test('a due work reminder notifies, chimes and pauses music once across monitors
   assert.deepEqual(kinds(p.events), ['notification', 'chime', 'pause']);
 });
 
+test('a Spotify opt-out leaves reminder cards and chimes deduplicated across monitors', () => {
+  const p = pair({ now: 20000, phase: 'idle', lastNudgedAt: 18000 },
+    { nudgeGapMinutes: 45, pauseSpotifyOnNudge: false, pauseSpotifyOnFocusEnd: true });
+  p.tick(20700);
+  assert.deepEqual(kinds(p.events), ['notification', 'chime']);
+  p.events.length = 0;
+  p.tick(20701);
+  p.tick(20760);
+  assert.deepEqual(p.events, []);
+  p.tick(23400);
+  assert.deepEqual(kinds(p.events), ['notification', 'chime']);
+});
+
 test('a focus that reaches zero runs its shared effects and phase-end notification once', () => {
   const settings = { focusMinutes: 30, endOfFocus: 'overtime', confetti: true };
   const start = Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
@@ -97,7 +110,7 @@ test('a focus that reaches zero runs its shared effects and phase-end notificati
 });
 
 test('each overtime reminder level fires once across monitors', () => {
-  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5 };
+  const settings = { focusMinutes: 30, endOfFocus: 'overtime', overtimeReminderMinutes: 5, pauseSpotifyOnNudge: false };
   const start = Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
   const overtime = Model.tick(start, settings, 2800).state;
   const p = pair(Object.assign({ now: 2800 }, overtime), settings);

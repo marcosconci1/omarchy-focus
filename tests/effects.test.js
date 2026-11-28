@@ -290,6 +290,16 @@ describe('nudge/notify helpers', () => {
     assert.equal(shouldPauseSpotifyOnNudge(undefined), false);
     assert.equal(shouldPauseSpotifyOnNudge(null), false);
   });
+  test('focus-suggestion Spotify choice is independent from the break Spotify setting', () => {
+    for (const nudge of [false, true]) {
+      for (const pauseSpotifyOnNudge of [false, true]) {
+        for (const pauseSpotifyOnFocusEnd of [false, true]) {
+          assert.equal(shouldPauseSpotifyOnNudge({ nudge, pauseSpotifyOnNudge, pauseSpotifyOnFocusEnd }),
+            nudge && pauseSpotifyOnNudge, JSON.stringify({ nudge, pauseSpotifyOnNudge, pauseSpotifyOnFocusEnd }));
+        }
+      }
+    }
+  });
   test('sanitizeNotifyText', () => {
     assert.equal(sanitizeNotifyText('hello world'), 'hello world');
     assert.equal(sanitizeNotifyText('a\nb\r\nc'), 'a b c');

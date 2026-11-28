@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   confetti: true,
   ambientCues: true,
   nudge: true,
+  pauseSpotifyOnNudge: true,
   nudgeGapMinutes: 90,
   minLoggedMinutes: 5
 });
@@ -53,6 +54,7 @@ function normalizeSettings(raw) {
     confetti: typeof src.confetti === "boolean" ? src.confetti : DEFAULT_SETTINGS.confetti,
     ambientCues: typeof src.ambientCues === "boolean" ? src.ambientCues : DEFAULT_SETTINGS.ambientCues,
     nudge: typeof src.nudge === "boolean" ? src.nudge : DEFAULT_SETTINGS.nudge,
+    pauseSpotifyOnNudge: typeof src.pauseSpotifyOnNudge === "boolean" ? src.pauseSpotifyOnNudge : DEFAULT_SETTINGS.pauseSpotifyOnNudge,
     nudgeGapMinutes: typeof src.nudgeGapMinutes === "number" && src.nudgeGapMinutes > 0 ? src.nudgeGapMinutes : DEFAULT_SETTINGS.nudgeGapMinutes,
     minLoggedMinutes: typeof src.minLoggedMinutes === "number" && src.minLoggedMinutes >= 0 ? src.minLoggedMinutes : DEFAULT_SETTINGS.minLoggedMinutes
   };

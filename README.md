@@ -64,6 +64,7 @@ Settings can be customized directly in the panel's settings view or configured i
 | `chime` | `true` | Enables the gentle timer-expiry cue, completed-Finish fanfare, and soft break/reminder cues. |
 | `confetti` | `true` | Shows a brief, click-through desktop celebration upon completing focus. Includes a Preview button. |
 | `nudge` | `true` | Enables gentle, friendly reminders when idle past the nudge gap. |
+| `pauseSpotifyOnNudge` | `true` | Pauses Spotify when a focus suggestion appears. Turn off **Pause Spotify with reminder** under Reminders to leave music playing; independent of the focus-end/overtime Spotify setting. |
 | `nudgeGapMinutes` | `90` | Inactive minutes before sending a gentle nudge notification. |
 | `minLoggedMinutes` | `5` | Minimum focus duration needed to record a session to history. |
 

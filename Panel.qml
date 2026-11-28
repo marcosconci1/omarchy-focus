@@ -1708,6 +1708,12 @@ Item {
                         onPlus: root.updateSetting("nudgeGapMinutes", root.settings.nudgeGapMinutes + 15)
                     }
                 }
+                SettingRow {
+                    label: "Pause Spotify with reminder"
+                    helper: "Pause music when the focus suggestion appears."
+                    visible: root.settings.nudge
+                    ToggleSwitch { checked: root.settings.pauseSpotifyOnNudge; onToggled: (st) => root.updateSetting("pauseSpotifyOnNudge", st) }
+                }
             }
         }
     }

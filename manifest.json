@@ -32,6 +32,7 @@
       "confetti": true,
       "ambientCues": true,
       "nudge": true,
+      "pauseSpotifyOnNudge": true,
       "nudgeGapMinutes": 90,
       "minLoggedMinutes": 5,
       "breakEndMode": "wait",

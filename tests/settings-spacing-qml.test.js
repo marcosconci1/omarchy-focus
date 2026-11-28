@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, copyFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -29,12 +29,14 @@ function runQml(body) {
   mkdirSync(scratch, { recursive: true });
   const dir = mkdtempSync(join(scratch, 'focus-setting-layout-'));
   try {
+    copyFileSync(new URL('../Model.js', import.meta.url), join(dir, 'Model.js'));
     writeFileSync(join(dir, 'shell.qml'), `import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Window
 import QtTest
 import Quickshell
+import "Model.js" as Model
 ShellRoot {
  Window {
   id:root; visible:true; width:testWidth+32; height:600; color:"#111111"
@@ -136,6 +138,55 @@ test('real steppers and toggles remain clickable and inline Enter editing still 
   assert.equal(frames[3].editing, false, 'Enter commits and closes the editor');
   assert.ok(frames[4].height < frames[3].height, 'disabled child rows take no layout space');
   assert.equal(frames[5].height, frames[3].height, 're-enabling restores the original layout');
+});
+
+test('the reminder Spotify switch saves through the shell, survives reload, and hides without resetting its choice', () => {
+  const label = panel.indexOf('label: "Pause Spotify with reminder"');
+  assert.ok(label > 0);
+  const start = panel.lastIndexOf('SettingRow {', label);
+  const closing = '\n                }';
+  const row = panel.slice(start, panel.indexOf(closing, label) + closing.length)
+    .replace('SettingRow {', 'SettingRow { id:spotifyReminder;')
+    .replace('ToggleSwitch {', 'ToggleSwitch { id:reminderSwitch;');
+  const functions = ['persistSettings', 'updateSetting', 'applyLiveDuration'].map(name => {
+    const from = panel.indexOf('    function ' + name + '(');
+    assert.ok(from >= 0, name);
+    return panel.slice(from, panel.indexOf('\n    }', from) + 6);
+  }).join('\n');
+  const frames = runQml(`
+  property var settings:Model.normalizeSettings({pauseSpotifyOnNudge:false,pauseSpotifyOnFocusEnd:true})
+  property var timerState:({phase:"focus",endsAt:3600})
+  property string saved:""
+  property string entryId:""
+  property int saves:0
+  property var hostWidget:({bar:{shell:{updateEntryInline:function(id,settings){root.saved=JSON.stringify(settings);root.entryId=id;root.saves++}}}})
+  ${functions}
+  ColumnLayout {id:rows;x:16;y:16;width:root.testWidth;spacing:0
+   ${row}
+  }
+  property int step:0
+  Timer {interval:90;running:true;repeat:true;onTriggered:{
+   var helper=root.findText(spotifyReminder,spotifyReminder.helper), p=reminderSwitch.mapToItem(spotifyReminder,0,0)
+   console.log("SETTING_FRAME "+JSON.stringify({checked:reminderSwitch.checked,visible:spotifyReminder.visible,saves:root.saves,entryId:root.entryId,breakPause:root.settings.pauseSpotifyOnFocusEnd,endsAt:root.timerState.endsAt,width:spotifyReminder.width,helperWidth:helper.width,controlRight:p.x+reminderSwitch.width}))
+   if(root.step===0||root.step===1)events.mouseClick(reminderSwitch,20,11,Qt.LeftButton,Qt.NoModifier,1)
+   else if(root.step===2)root.settings=Model.normalizeSettings(JSON.parse(root.saved))
+   else if(root.step===3){root.settings=Model.normalizeSettings(Object.assign({},root.settings,{nudge:false}));root.testWidth=280}
+   else if(root.step===4)root.settings=Model.normalizeSettings(Object.assign({},root.settings,{nudge:true}))
+   else Qt.quit()
+   root.step++
+  }}
+  `);
+  assert.equal(frames.length, 6);
+  assert.deepEqual(frames.map(f => f.checked), [false, true, false, false, false, false]);
+  assert.deepEqual(frames.map(f => f.visible), [true, true, true, true, false, true]);
+  assert.deepEqual(frames.map(f => f.saves), [0, 1, 2, 2, 2, 2]);
+  for (const frame of frames) {
+    assert.equal(frame.breakPause, true, 'does not change break/overtime playback');
+    assert.equal(frame.endsAt, 3600, 'does not retime a running focus');
+    if (frame.saves) assert.equal(frame.entryId, 'io.github.marcosconci.omarchy-focus');
+    assert.ok(Math.abs(frame.helperWidth - frame.width) < 0.5, JSON.stringify(frame));
+    assert.ok(frame.controlRight <= frame.width + 0.5, JSON.stringify(frame));
+  }
 });
 
 test('empty helpers and sessions-mode steppers size correctly beside Preview plus toggle controls', () => {

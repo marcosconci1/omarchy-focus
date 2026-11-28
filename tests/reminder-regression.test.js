@@ -16,12 +16,12 @@ function qmlFunction(name) {
   const end = panel.indexOf('\n    }', start);
   return panel.slice(start, end + 6);
 }
-function runtime() {
+function runtime(overrides = {}) {
   const events = [];
   let now = 20000;
   const root = {
     timerState: Object.assign({}, Model.DEFAULT_STATE),
-    settings: Model.normalizeSettings({ nudgeGapMinutes: 45 }),
+    settings: Model.normalizeSettings(Object.assign({ nudgeGapMinutes: 45 }, overrides)),
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
     logEntries: [], stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: false,
     persistState() { events.push('persist'); },
@@ -42,6 +42,34 @@ function runtime() {
   }
   return { root, events, at(t) { now = t; root.updateClock(); } };
 }
+
+test('the reminder still appears with Spotify pause disabled, independently of break playback', () => {
+  for (const pauseSpotifyOnNudge of [false, true]) {
+    for (const pauseSpotifyOnFocusEnd of [false, true]) {
+      const r = runtime({ pauseSpotifyOnNudge, pauseSpotifyOnFocusEnd, chime: false });
+      r.root.seedNudgeOnBoot();
+      // Exercise normalization after a save/reload, not just the raw gate.
+      r.root.settings = Model.normalizeSettings(JSON.parse(JSON.stringify(r.root.settings)));
+      r.events.length = 0;
+      r.at(22700);
+      assert.deepEqual(r.events, pauseSpotifyOnNudge ? ['persist', 'notification', 'pause'] : ['persist', 'notification'],
+        JSON.stringify({ pauseSpotifyOnNudge, pauseSpotifyOnFocusEnd }));
+    }
+  }
+});
+
+test('a deferred focus suggestion uses the current Spotify preference at delivery', () => {
+  const r = runtime();
+  r.root.seedNudgeOnBoot();
+  r.root.atBreakpoint = false;
+  r.events.length = 0;
+  r.at(22700);
+  assert.deepEqual(r.events, []);
+  r.root.settings = Model.normalizeSettings(Object.assign({}, r.root.settings, { pauseSpotifyOnNudge: false }));
+  r.root.atBreakpoint = true;
+  r.at(22701);
+  assert.deepEqual(r.events, ['persist', 'notification', 'chime']);
+});
 
 test('restarting the shell preserves an existing reminder deadline', () => {
   const r = runtime();

@@ -194,9 +194,9 @@ function spotifyPlayerctlArgs() {
   return ["spotify", "spotifyd", "spotify_player", "org.mpris.MediaPlayer2.spotify"];
 }
 
-// Pure: single gate for pausing Spotify when the idle nudge fires.
+// Pure: independent opt-out for pausing Spotify when a focus suggestion arrives.
 function shouldPauseSpotifyOnNudge(settings) {
-  return !!settings && settings.nudge === true;
+  return !!settings && settings.nudge === true && settings.pauseSpotifyOnNudge !== false;
 }
 
 // Pure: strip newlines/control whitespace and collapse runs of whitespace.
