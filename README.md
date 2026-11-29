@@ -4,6 +4,11 @@ A pomodoro timer for the Omarchy bar with a compact weekly history panel. Glance
 
 `omarchy-focus` lives right in your bar as a clean status chip and unfolds into a detailed panel with seven-day focus bars, flexible timer controls, and unobtrusive desktop side effects. It follows your desktop's live theme tokens automatically (`qs.Commons` colors: background, foreground, accent, muted, and urgent) with no manual palette configuration needed.
 
+## Requirements
+
+- Omarchy 4 (Quattro shell) with plugin support enabled.
+- `playerctl` for the Spotify integration (pause when a timer hits 0:00, resume on the next focus). Every other feature works without it; the plugin just skips the media commands and logs a warning.
+
 ## Features
 
 - **Glanceable Bar Chip**: Native Omarchy/Nerd Font icons distinguish standby (play), focus (stopwatch), short/long breaks and ready-for-break (coffee mug), paused (pause bars), and overtime (hourglass), alongside the countdown. Uses the shell's optical glyph alignment and icon-size tokens; existing theme colours, pause dimming, and overtime breathing remain unchanged.
