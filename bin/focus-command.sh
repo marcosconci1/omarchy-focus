@@ -2,7 +2,7 @@
 # focus-command.sh - ask the running omarchy-focus panel to do something.
 #
 # Used by notification buttons, and handy for keybindings, e.g. in Hyprland:
-#   bind = SUPER CTRL, F, exec, sh ~/.config/omarchy/plugins/io.github.marcosconci.omarchy-focus/bin/focus-command.sh finish
+#   bind = SUPER CTRL, F, exec, sh ~/.config/omarchy/plugins/io.github.marcosconci1.omarchy-focus/bin/focus-command.sh finish
 #
 # Writes one small JSON request atomically; every monitor's panel watches the
 # file and exactly one of them acts on it. Requests older than two minutes

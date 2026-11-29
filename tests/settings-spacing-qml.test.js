@@ -183,7 +183,7 @@ test('the reminder Spotify switch saves through the shell, survives reload, and 
   for (const frame of frames) {
     assert.equal(frame.breakPause, true, 'does not change break/overtime playback');
     assert.equal(frame.endsAt, 3600, 'does not retime a running focus');
-    if (frame.saves) assert.equal(frame.entryId, 'io.github.marcosconci.omarchy-focus');
+    if (frame.saves) assert.equal(frame.entryId, 'io.github.marcosconci1.omarchy-focus');
     assert.ok(Math.abs(frame.helperWidth - frame.width) < 0.5, JSON.stringify(frame));
     assert.ok(frame.controlRight <= frame.width + 0.5, JSON.stringify(frame));
   }

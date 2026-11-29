@@ -6,7 +6,7 @@ import "Model.js" as Model
 
 BarWidget {
     id: root
-    moduleName: "io.github.marcosconci.omarchy-focus"
+    moduleName: "io.github.marcosconci1.omarchy-focus"
 
     // Sizing
     implicitWidth: chipRow.implicitWidth + 16
@@ -180,7 +180,7 @@ BarWidget {
     }
 
     // Popup panel — shell-owned layer surface anchored under the chip.
-    // IPC: the bar host registers the io.github.marcosconci.omarchy-focus
+    // IPC: the bar host registers the io.github.marcosconci1.omarchy-focus
     // target automatically for widgets exposing open/close/opened (see
     // shell.summon / shell.toggle) — no per-widget IpcHandler needed.
     // KeyboardPanel (not PopupCard): the settings view has text fields, and

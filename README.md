@@ -75,7 +75,7 @@ Settings can be customized directly in the panel's settings view or configured i
 - **Session History Log**: `~/.local/state/omarchy/omarchy-focus-log.jsonl`
   One JSON line per recorded focus session: `{"t": <epoch_seconds>, "minutes": <count>}`.
 - **Configuration**: `~/.config/omarchy/shell.json`
-  Stored under `plugins["io.github.marcosconci.omarchy-focus"]`.
+  Stored under `plugins["io.github.marcosconci1.omarchy-focus"]`.
 
 ## Notification Buttons
 
@@ -91,7 +91,7 @@ The same requests work from a keybinding through `bin/focus-command.sh`:
 
 ```ini
 # Hyprland: finish the session (or overtime) without the mouse
-bind = SUPER CTRL, F, exec, sh ~/.config/omarchy/plugins/io.github.marcosconci.omarchy-focus/bin/focus-command.sh finish
+bind = SUPER CTRL, F, exec, sh ~/.config/omarchy/plugins/io.github.marcosconci1.omarchy-focus/bin/focus-command.sh finish
 ```
 
 Requests: `finish`, `finish-away`, `snooze`, `start-break`, `start-focus`.
@@ -106,14 +106,14 @@ To bind panel toggling or shortcuts in your window manager:
 
 ```ini
 # Toggle omarchy-focus panel
-bind = $mainMod, P, exec, omarchy-shell plugin toggle io.github.marcosconci.omarchy-focus
+bind = $mainMod, P, exec, omarchy-shell plugin toggle io.github.marcosconci1.omarchy-focus
 ```
 
 ### Sway / i3
 
 ```ini
 # Toggle omarchy-focus panel
-bindsym $mod+p exec omarchy-shell plugin toggle io.github.marcosconci.omarchy-focus
+bindsym $mod+p exec omarchy-shell plugin toggle io.github.marcosconci1.omarchy-focus
 ```
 
 ## Uninstall
@@ -121,7 +121,7 @@ bindsym $mod+p exec omarchy-shell plugin toggle io.github.marcosconci.omarchy-fo
 To remove the plugin:
 
 ```bash
-omarchy plugin remove io.github.marcosconci.omarchy-focus
+omarchy plugin remove io.github.marcosconci1.omarchy-focus
 ```
 
 To remove stored runtime state and session history files:

@@ -1006,7 +1006,7 @@ Item {
         // layout entries, so reading plugins["<id>"] never worked.
         var bar = root.hostWidget ? root.hostWidget.bar : null
         if (bar && bar.shell && typeof bar.shell.updateEntryInline === "function") {
-            bar.shell.updateEntryInline("io.github.marcosconci.omarchy-focus", root.settings)
+            bar.shell.updateEntryInline("io.github.marcosconci1.omarchy-focus", root.settings)
             return
         }
         // No bar shell reachable — settings remain session-local
