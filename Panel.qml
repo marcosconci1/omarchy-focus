@@ -1521,7 +1521,7 @@ Item {
                     id: everyRow
                     readonly property bool bySessions: root.settings.longBreakTriggerMode === "sessions"
                     label: "Long break every"
-                    helper: ""
+                    helper: "The count starts over each day."
                     Stepper {
                         suffix: everyRow.bySessions ? "sessions" : "min"
                         value: everyRow.bySessions ? root.settings.longBreakAfterSessions : root.settings.longBreakAfterMinutes
@@ -1550,6 +1550,18 @@ Item {
                         color: Commons.Color.muted
                         font.pixelSize: 11
                     }
+                    Item { Layout.fillWidth: true }
+                }
+
+                Divider {}
+
+                // ---- When a break ends ----
+                GroupHeader { text: "When a break ends" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 34
+                    Chip { Layout.leftMargin: 0; label: "Wait for me"; active: root.settings.breakEndMode === "wait"; onPicked: root.updateSetting("breakEndMode", "wait") }
+                    Chip { label: "Start next session"; active: root.settings.breakEndMode === "auto"; onPicked: root.updateSetting("breakEndMode", "auto") }
                     Item { Layout.fillWidth: true }
                 }
 
@@ -1655,18 +1667,6 @@ Item {
                             onToggled: (st) => root.updateSetting("confetti", st)
                         }
                     }
-                }
-
-                Divider {}
-
-                // ---- When a break ends ----
-                GroupHeader { text: "When a break ends" }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 34
-                    Chip { Layout.leftMargin: 0; label: "Wait for me"; active: root.settings.breakEndMode === "wait"; onPicked: root.updateSetting("breakEndMode", "wait") }
-                    Chip { label: "Start next session"; active: root.settings.breakEndMode === "auto"; onPicked: root.updateSetting("breakEndMode", "auto") }
-                    Item { Layout.fillWidth: true }
                 }
 
                 Divider {}

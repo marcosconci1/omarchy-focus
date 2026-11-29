@@ -61,6 +61,11 @@ ShellRoot {
    if (step === 7) { weekly.logEntries = ${JSON.stringify(fixture(8))}; weekly.selectDay(2); window.width = 300 }
    if (step === 8) weekly.timerState = ({phase:"overtime",pausedAt:null})
    if (step === 9) weekly.timerState = ({phase:"overtime",pausedAt:1000})
+   // Port the old high-count grid indicator regression to the current view.
+   if (step === 10) { weekly.calendarNow = ${at(11)}; weekly.logEntries = ${JSON.stringify(fixture(100))}; weekly.selectDay(2); weekly.timerState = ({phase:"focus",pausedAt:null}) }
+   if (step === 11) weekly.timerState = ({phase:"focus",pausedAt:1000})
+   if (step === 12) weekly.timerState = ({phase:"overtime",pausedAt:null})
+   if (step === 13) weekly.timerState = ({phase:"overtime",pausedAt:1000})
   }
   function snapshot() {
    var bars = []
@@ -78,7 +83,7 @@ ShellRoot {
    if (!window.settled) { window.change(); window.settled=true }
    else {
     window.snapshot(); window.step++; window.settled=false
-    if (window.step === 10) Qt.quit()
+    if (window.step === 14) Qt.quit()
    }
   } }
  }
@@ -91,7 +96,7 @@ ShellRoot {
     assert.equal(run.status,0,output);
     assert.doesNotMatch(output,/ReferenceError|TypeError|binding loop|failed to load|Cannot assign/i);
     for (const line of output.split('\n').filter(l=>l.includes('WEEKLY_FRAME '))) snapshots.push(JSON.parse(line.slice(line.indexOf('WEEKLY_FRAME ')+13)));
-    assert.equal(snapshots.length,10,output);
+    assert.equal(snapshots.length,14,output);
     const sum = n => 25 + 5 + 17 + Array.from({length:n},(_,i)=>5+i).reduce((a,b)=>a+b,0);
     const duration = minutes => minutes < 60 ? minutes+'m' : Math.floor(minutes/60)+'h '+String(minutes%60).padStart(2,'0')+'m';
     assert.equal(snapshots[0].totalMinutes,duration(sum(20)));
@@ -113,6 +118,12 @@ ShellRoot {
     assert.equal(snapshots[7].bars[2].count,'8');
     assert.equal(snapshots[8].bars[3].active,true,'unpaused overtime is still active focus work');
     assert.equal(snapshots[9].bars[3].active,false,'paused overtime is not active');
+    for (const [index, active] of [[10,true],[11,false],[12,true],[13,false]]) {
+      assert.equal(snapshots[index].today,2);
+      assert.equal(snapshots[index].bars[2].count,'100','high saved counts remain exact');
+      assert.equal(snapshots[index].bars[2].active,active,'activity does not disappear or leak through pause at high counts');
+      assert.match(snapshots[index].detail,/Wed, Nov 11 · 100 sessions/);
+    }
     for (const frame of snapshots) {
       assert.ok(frame.height > 0 && frame.height < 330,JSON.stringify(frame));
       assert.equal(frame.bars.length,7);

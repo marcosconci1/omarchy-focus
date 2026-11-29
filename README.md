@@ -12,7 +12,7 @@ A pomodoro timer for the Omarchy bar with a compact weekly history panel. Glance
 ## Features
 
 - **Glanceable Bar Chip**: Native Omarchy/Nerd Font icons distinguish standby (play), focus (stopwatch), short/long breaks and ready-for-break (coffee mug), paused (pause bars), and overtime (hourglass), alongside the countdown. Uses the shell's optical glyph alignment and icon-size tokens; existing theme colours, pause dimming, and overtime breathing remain unchanged.
-- **Pomodoro Cycles**: Focus sessions, short breaks, and long breaks with an ultradian anchor (triggers long break after accumulating 90 minutes of total focus).
+- **Pomodoro Cycles**: Focus sessions, short breaks, and long breaks with an ultradian anchor (triggers long break after accumulating 90 minutes of focus). The first new focus of each local day resets the long-break counters; an already-running session is not reset at midnight.
 - **Compact Weekly History**: Mon–Sun bars compare saved session counts with no six-session cap. The header totals actual saved minutes and sessions; select a day for its exact count and duration. Future days are marked with a dash. Counts include qualifying partial saves, never an unsaved running session. Select days with a click, Tab, arrows, or h/l; Home/End select Monday/today. Local-date boundaries refresh the view without restarting the shell.
 - **Readable Settings**: Controls align with their labels, helper text uses the full row width, and consistent padding separates settings. Reminder thresholds show their duration once, beside a concise “Remind after” label.
 - **Flexible End-of-Focus**: Choose `overtime` (count up until stopped), `ready` (wait for break trigger), or `auto` (break begins automatically).
@@ -61,7 +61,7 @@ Settings can be customized directly in the panel's settings view or configured i
 | `focusMinutes` | `30` | Duration of focus sessions in minutes (presets: 25/5/15, 50/10/20, 90/20/30). |
 | `shortBreakMinutes` | `5` | Duration of short breaks in minutes. |
 | `longBreakMinutes` | `15` | Duration of long breaks in minutes. |
-| `longBreakAfterMinutes` | `90` | Total accumulated focus minutes required before scheduling a long break. |
+| `longBreakAfterMinutes` | `90` | Total accumulated focus minutes required before scheduling a long break. The count starts over on the first focus of each day. |
 | `endOfFocus` | `"overtime"` | Action on focus completion: `overtime` (count up), `ready` (wait), or `auto` (auto-break). |
 | `allowPause` | `true` | Allows pausing countdown. When disabled, sessions must complete or end early. |
 | `autoDnd` | `true` | Automatically toggles Do Not Disturb during focus blocks and restores after. |

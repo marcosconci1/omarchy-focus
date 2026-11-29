@@ -32,7 +32,8 @@ const DEFAULT_STATE = Object.freeze({
   pausedSeconds: 0,
   overtimeSince: null,
   focusMinutesSinceLongBreak: 0,
-  sessionsSinceLongBreak: 0
+  sessionsSinceLongBreak: 0,
+  longBreakCycleDay: null
 });
 
 function normalizeSettings(raw) {
@@ -79,7 +80,35 @@ function normalizeState(raw) {
     awaySince: typeof src.awaySince === "number" ? src.awaySince : null,
     reminderToastId: typeof src.reminderToastId === "number" ? src.reminderToastId : null,
     focusMinutesSinceLongBreak: typeof src.focusMinutesSinceLongBreak === "number" ? src.focusMinutesSinceLongBreak : 0,
-    sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0
+    sessionsSinceLongBreak: typeof src.sessionsSinceLongBreak === "number" ? src.sessionsSinceLongBreak : 0,
+    // Migrate the legacy date before tick/pause/resume discard lastFocusAt.
+    // Counters themselves reset only when a new focus starts.
+    longBreakCycleDay: typeof src.longBreakCycleDay === "string" ? src.longBreakCycleDay
+      : typeof src.lastFocusAt === "number" && src.lastFocusAt > 0 ? localDayKey(src.lastFocusAt) : null
+  };
+}
+
+// Local calendar day of a Unix timestamp, e.g. "2026-11-10".
+function localDayKey(epochSeconds) {
+  const d = new Date(epochSeconds * 1000);
+  const pad = n => (n < 10 ? "0" : "") + n;
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+
+// The long-break count belongs to one day: the first focus of a new day
+// starts it over, so yesterday's minutes never trigger today's long break.
+// State saved before the cycle day existed is dated from its last focus.
+function longBreakCounters(currentState, st, t) {
+  const today = localDayKey(t);
+  let cycleDay = st.longBreakCycleDay;
+  if (cycleDay === null && currentState && typeof currentState.lastFocusAt === "number" && currentState.lastFocusAt > 0) {
+    cycleDay = localDayKey(currentState.lastFocusAt);
+  }
+  const sameDay = cycleDay === null || cycleDay === today;
+  return {
+    focusMinutesSinceLongBreak: sameDay ? st.focusMinutesSinceLongBreak : 0,
+    sessionsSinceLongBreak: sameDay ? st.sessionsSinceLongBreak : 0,
+    longBreakCycleDay: today
   };
 }
 
@@ -89,7 +118,7 @@ function startFocus(currentState, settings, now) {
   const t = typeof now === "number" ? now : Math.floor(Date.now() / 1000);
   const durationSec = s.focusMinutes * 60;
 
-  return Object.assign({}, st, {
+  return Object.assign({}, st, longBreakCounters(currentState, st, t), {
     phase: "focus",
     startedAt: t,
     endsAt: t + durationSec,
@@ -681,6 +710,7 @@ if (typeof module !== "undefined" && module.exports) {
     DEFAULT_SETTINGS,
     DEFAULT_STATE,
     DAY_LABELS,
+    localDayKey,
     normalizeSettings,
     normalizeState,
     startFocus,
