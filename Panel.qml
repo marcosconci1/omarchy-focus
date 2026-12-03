@@ -523,12 +523,19 @@ Item {
                 // Crash recovery is a first-load operation, not a reaction to
                 // every shared-state update (including live duration edits).
                 root.timerState = root.stateLoaded ? loadedState : finalizeExpiredOnBoot(loadedState)
+                var effectsState = root.effectsState
                 if (parsedState.lastEffectKey) {
-                    root.effectsState = {
+                    effectsState = Object.assign({}, effectsState, {
                         lastHandledKey: parsedState.lastEffectKey,
                         dndActive: (parsedState.phase === "focus" || parsedState.phase === "overtime")
-                    }
+                    })
                 }
+                if (typeof parsedState.spotifyPausedByUs === "boolean") {
+                    effectsState = Object.assign({}, effectsState, {
+                        spotifyPausedByUs: parsedState.spotifyPausedByUs
+                    })
+                }
+                root.effectsState = effectsState
                 if (parsedState.lastFocusAt) {
                     root.timerState.lastFocusAt = parsedState.lastFocusAt
                 }
@@ -977,7 +984,10 @@ Item {
 
     function persistState() {
         try {
-            stateFile.setText(JSON.stringify(root.timerState, null, 2))
+            var snapshot = Object.assign({}, root.timerState, {
+                spotifyPausedByUs: root.effectsState.spotifyPausedByUs === true
+            })
+            stateFile.setText(JSON.stringify(snapshot, null, 2))
         } catch (e) {
             console.warn("[omarchy-focus] persistState failed:", e)
         }
@@ -1192,8 +1202,7 @@ Item {
             var snoozed = Model.snoozeOvertime(st, now)
             if (!snoozed) return
             root.timerState = Object.assign({}, st, snoozed)
-            // This is an explicit request to keep working. Do not depend on
-            // the local pause flag: shared-state reloads can discard it.
+            // Snoozing explicitly resumes playback regardless of the pause flag.
             if (root.settings.pauseSpotifyOnFocusEnd !== false) {
                 resumeSpotify()
                 root.effectsState = Object.assign({}, root.effectsState, { spotifyPausedByUs: false })
