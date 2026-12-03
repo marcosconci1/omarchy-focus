@@ -17,6 +17,9 @@ function qmlFunction(name) {
 function runtime(state, settings, time = 1600) {
   const logs = [];
   const writes = [];
+  const playback = [];
+  const pauseSpotify = () => playback.push('pause');
+  const resumeSpotify = () => playback.push('resume');
   let now = time;
   const root = {
     timerState: state,
@@ -24,23 +27,85 @@ function runtime(state, settings, time = 1600) {
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
     stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true,
     logEntries: [],
-    persistState() { writes.push(JSON.parse(JSON.stringify(root.timerState))); }
+    pauseSpotify
   };
   const context = vm.createContext({ root, Coordinator: loadCoordinator(), Model, Effects, Copy, console,
     Date: { now: () => now * 1000 },
-    persistState: root.persistState,
+    stateFile: { setText(text) { writes.push(JSON.parse(text)); } },
     recordLoggedSession(entry) { logs.push(entry); },
-    executeEffects() {}, sendNotification() {}, setSystemDnd() {},
+    pauseSpotify, resumeSpotify, sendNotification() {}, setSystemDnd() {},
     persistSettings() {}, playChime() {}, playChimeTimes() {},
     confettiOverlay: { trigger() {} }
   });
   for (const name of ['sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification', 'transitionToState', 'startOrPause', 'updateClock',
-    'updateSetting', 'applyLiveDuration', 'applyStateText', 'finalizeExpiredOnBoot', 'seedNudgeOnBoot']) {
+    'updateSetting', 'applyLiveDuration', 'applyStateText', 'finalizeExpiredOnBoot', 'seedNudgeOnBoot',
+    'persistState', 'executeEffects', 'handleCommand']) {
     vm.runInContext(qmlFunction(name), context);
     root[name] = context[name];
   }
-  return { root, logs, writes, at(t) { now = t; } };
+  return { root, logs, writes, playback, at(t) { now = t; } };
 }
+
+test('a saved Spotify pause survives reload and is consumed by the next focus', () => {
+  const settings = { focusMinutes: 1, shortBreakMinutes: 1, endOfFocus: 'auto', breakEndMode: 'auto' };
+  const panel = runtime(Model.startFocus(Model.DEFAULT_STATE, settings, 1000), settings, 1060);
+  panel.root.updateClock();
+  assert.deepEqual(panel.playback, ['pause']);
+  const saved = panel.writes.at(-1);
+  assert.equal(saved.phase, 'shortBreak');
+  assert.equal(saved.spotifyPausedByUs, true);
+
+  const other = runtime(Model.DEFAULT_STATE, settings, 1060);
+  other.root.stateLoaded = false;
+  other.root.applyStateText(JSON.stringify(saved));
+  assert.equal(other.root.effectsState.spotifyPausedByUs, true);
+
+  panel.root.applyStateText(JSON.stringify(saved));
+  panel.at(1120);
+  panel.root.updateClock();
+  panel.root.updateClock();
+  assert.equal(panel.root.timerState.phase, 'focus');
+  assert.deepEqual(panel.playback, ['pause', 'resume']);
+  assert.equal(panel.writes.at(-1).spotifyPausedByUs, false);
+});
+
+test('an overtime reminder saves the Spotify pause and snoozing clears it', () => {
+  const settings = { focusMinutes: 1, overtimeReminderMinutes: 1 };
+  const start = Model.startFocus(Model.DEFAULT_STATE, settings, 1000);
+  const overtime = Model.tick(start, settings, 1060).state;
+  const panel = runtime(overtime, settings, 1120);
+  panel.root.updateClock();
+  assert.deepEqual(panel.playback, ['pause']);
+  const paused = panel.writes.at(-1);
+  assert.equal(paused.spotifyPausedByUs, true);
+  assert.equal(paused.lastEffectKey, undefined);
+
+  const other = runtime(Model.DEFAULT_STATE, settings, 1120);
+  other.root.applyStateText(JSON.stringify(paused));
+  assert.equal(other.root.effectsState.spotifyPausedByUs, true);
+  other.root.handleCommand('snooze', 1120, start.startedAt);
+  assert.deepEqual(other.playback, ['resume']);
+  const snoozed = other.writes.at(-1);
+  assert.equal(snoozed.spotifyPausedByUs, false);
+  assert.equal(snoozed.lastEffectKey, undefined);
+
+  panel.root.applyStateText(JSON.stringify(snoozed));
+  assert.equal(panel.root.effectsState.spotifyPausedByUs, false);
+});
+
+test('older state files preserve a local Spotify pause and default to false on a fresh panel', () => {
+  const saved = JSON.stringify({ phase: 'overtime', lastEffectKey: 'focus->overtime:1060' });
+  const local = runtime(Model.DEFAULT_STATE, {});
+  local.root.effectsState = { ...Effects.DEFAULT_EFFECTS_STATE, spotifyPausedByUs: true };
+  local.root.applyStateText(saved);
+  assert.equal(local.root.effectsState.spotifyPausedByUs, true);
+  assert.equal(local.root.effectsState.lastHandledKey, 'focus->overtime:1060');
+  assert.equal(local.root.effectsState.dndActive, true);
+
+  const fresh = runtime(Model.DEFAULT_STATE, {});
+  fresh.root.applyStateText(saved);
+  assert.equal(fresh.root.effectsState.spotifyPausedByUs, false);
+});
 
 test('turning Allow pause off during focus makes the primary action finish and save it', () => {
   const r = runtime(Model.startFocus(Model.DEFAULT_STATE, { focusMinutes: 30 }, 1000), {});
