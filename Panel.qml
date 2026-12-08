@@ -29,6 +29,9 @@ Item {
     property var settings: Model.DEFAULT_SETTINGS
     property var timerState: Model.DEFAULT_STATE
     property var logEntries: []
+    property var logRecords: []
+    property var logTxReadResult: null
+    property var logTxWriteResult: null
 
     // Stepper value box currently being edited (see Stepper.commitEdit).
     // Committing on panel dismissal makes "click off" behave like Enter.
@@ -36,8 +39,10 @@ Item {
     Connections {
         target: root.hostWidget
         function onPopupOpenChanged() {
-            if (root.hostWidget && !root.hostWidget.popupOpen && root.activeEditor)
-                root.activeEditor.commitEdit()
+            if (root.hostWidget && !root.hostWidget.popupOpen) {
+                if (root.activeEditor) root.activeEditor.commitEdit()
+                if (typeof weeklyHistory !== "undefined" && weeklyHistory) weeklyHistory.discardEdit(false)
+            }
         }
     }
     // Keyboard focus can move to another app (e.g. a click on the other
@@ -91,6 +96,11 @@ Item {
         return Model.formatTime(seconds, phase === "overtime")
     }
     property bool settingsOpen: false
+    onSettingsOpenChanged: {
+        if (root.settingsOpen && typeof weeklyHistory !== "undefined" && weeklyHistory) {
+            weeklyHistory.discardEdit(false)
+        }
+    }
     property var effectsState: Effects.DEFAULT_EFFECTS_STATE
 
     // Injected by BarWidget.qml along with hostWidget — the shell owns the
@@ -549,22 +559,16 @@ Item {
         } catch (e) {}
     }
 
-    function applyLogText(raw) {
-        var entries = []
-        if (raw) {
-            var lines = raw.split("\n")
-            for (var i = 0; i < lines.length; i++) {
-                var l = lines[i].trim()
-                if (l.length > 0) {
-                    try {
-                        entries.push(JSON.parse(l))
-                    } catch (err) {}
-                }
-            }
-        }
+    function publishLogText(raw) {
+        var parsed = Model.parseLogRecords(raw || "")
         root.logText = raw || ""
-        root.logEntries = entries
-        root.heatmapCounts = Model.bucketHeatmap(entries, root.settings.minLoggedMinutes).counts
+        root.logEntries = parsed.entries
+        root.logRecords = parsed.records
+        root.heatmapCounts = Model.bucketHeatmap(parsed.entries, root.settings.minLoggedMinutes).counts
+    }
+
+    function applyLogText(raw) {
+        publishLogText(raw)
         updateClock()
     }
 
@@ -887,7 +891,7 @@ Item {
         // or Skip). Consumed here so it is announced exactly once.
         var saved = root.pendingSavedSession
         root.pendingSavedSession = null
-        var totals = saved ? Model.dayTotals(root.logEntries, t) : null
+        var totals = saved ? Model.dayTotals(root.logEntries, t, root.settings ? root.settings.minLoggedMinutes : 0) : null
         // A focus ended early by Finish or Skip is not a natural phase end: it
         // gets the (quiet) saved toast, not "block banked, enjoy the break".
         var endedEarly = oldState && oldState.phase === "focus" && oldState.endsAt !== null && t < oldState.endsAt
@@ -973,6 +977,24 @@ Item {
         onLoadFailed: root.applyLogText("")
     }
 
+    // Dedicated synchronous transaction FileView: appends and edits share one
+    // fresh atomic read-modify-write path on the shared QML event loop, so
+    // monitors and overlapping saves never clobber raw JSONL lines or stale caches.
+    FileView {
+        id: logTxFile
+        path: root.logFilePath
+        watchChanges: false
+        preload: false
+        blockAllReads: true
+        blockWrites: true
+        atomicWrites: true
+        printErrors: false
+        onLoaded: root.logTxReadResult = { ok: true, text: text(), error: null }
+        onLoadFailed: error => root.logTxReadResult = { ok: false, text: "", error: error }
+        onSaved: root.logTxWriteResult = { ok: true, error: null }
+        onSaveFailed: error => root.logTxWriteResult = { ok: false, error: error }
+    }
+
     FileView {
         id: commandFile
         path: root.commandFilePath
@@ -993,19 +1015,118 @@ Item {
         }
     }
 
-    function recordLoggedSession(entry) {
-        if (!entry) return
-        var list = root.logEntries ? root.logEntries.slice() : []
-        list.push(entry)
-        root.logEntries = list
-        root.pendingSavedSession = entry
-        var serialized = ""
-        for (var i = 0; i < list.length; i++) {
-            serialized += JSON.stringify(list[i]) + "\n"
+    function isFileNotFoundError(error) {
+        if (typeof FileViewError !== "undefined" && error === FileViewError.FileNotFound) return true
+        if (error === 2) return true
+        var text = String(error || "")
+        return text.indexOf("FileNotFound") !== -1 || text.indexOf("No such file") !== -1
+    }
+
+    function runLogTransaction(op) {
+        root.logTxReadResult = null
+        root.logTxWriteResult = null
+        logTxFile.reload()
+        logTxFile.text()
+        var freshText = ""
+        if (!root.logTxReadResult) {
+            return {
+                ok: false,
+                error: "read",
+                message: "Could not read history file."
+            }
         }
-        root.logText = serialized
-        logFile.setText(serialized)
-        root.heatmapCounts = Model.bucketHeatmap(root.logEntries, root.settings.minLoggedMinutes).counts
+        if (!root.logTxReadResult.ok) {
+            if (isFileNotFoundError(root.logTxReadResult.error)) {
+                if (op.type === "append") {
+                    freshText = ""
+                } else {
+                    publishLogText("")
+                    return {
+                        ok: false,
+                        error: "conflict",
+                        message: "This session changed on disk. Reload and try again."
+                    }
+                }
+            } else {
+                return {
+                    ok: false,
+                    error: "read",
+                    message: "Could not read history file."
+                }
+            }
+        } else {
+            freshText = root.logTxReadResult.text || ""
+        }
+
+        var res = op.type === "append"
+            ? Model.appendLogLine(freshText, op.entry)
+            : Model.editLogEntryMinutes(freshText, op.target, op.newMinutes)
+        if (!res || !res.ok) {
+            if (res && res.error === "conflict") publishLogText(freshText)
+            return {
+                ok: false,
+                error: (res && res.error) ? res.error : "conflict",
+                message: (res && res.message) ? res.message : "Could not update history entry."
+            }
+        }
+
+        // Quickshell's FileView.setText() omits saved() when candidate text
+        // equals the cached text just reloaded from disk. Treat an exact
+        // no-op explicitly as a success without calling setText().
+        if (res.text === freshText) {
+            publishLogText(res.text)
+            return {
+                ok: true,
+                entry: res.entry,
+                lineIndex: res.lineIndex,
+                rawLine: res.rawLine,
+                noOp: true
+            }
+        }
+
+        root.logTxWriteResult = null
+        logTxFile.setText(res.text)
+        if (!root.logTxWriteResult || !root.logTxWriteResult.ok) {
+            return {
+                ok: false,
+                error: "write",
+                message: "Could not save history file."
+            }
+        }
+
+        publishLogText(res.text)
+        return {
+            ok: true,
+            entry: res.entry,
+            lineIndex: res.lineIndex,
+            rawLine: res.rawLine
+        }
+    }
+
+    function recordLoggedSession(entry, callback) {
+        if (!entry) return
+        var outcome = runLogTransaction({ type: "append", entry: entry })
+        root.pendingSavedSession = entry
+        if (!outcome.ok) {
+            console.warn("[omarchy-focus] append failed (" + outcome.error + "):", outcome.message)
+        }
+        if (typeof callback === "function") callback(outcome)
+        return outcome
+    }
+
+    function editLoggedSession(target, newMinutes, callback) {
+        var parsedMin = Model.parseDurationInput(newMinutes)
+        if (!parsedMin.ok) {
+            if (typeof callback === "function") callback(parsedMin)
+            return parsedMin
+        }
+        var outcome = runLogTransaction({
+            type: "edit",
+            target: target,
+            newMinutes: parsedMin.minutes
+        })
+        if (typeof callback === "function") callback(outcome)
+        return outcome
     }
 
     function persistSettings() {
@@ -1260,6 +1381,23 @@ Item {
         return !root.logEntries || root.logEntries.length === 0
     }
 
+    function ensureTimerItemVisible(item) {
+        if (!item || !timerScroll.visible || timerScroll.height <= 0) return
+        var pos = item.mapToItem(timerSection, 0, 0)
+        if (!pos) return
+        var top = pos.y
+        var bottom = top + item.height
+        if (bottom < 0 || top > timerSection.implicitHeight) return
+        var viewTop = timerScroll.contentY
+        var viewBottom = viewTop + timerScroll.height
+        if (top < viewTop) {
+            timerScroll.contentY = Math.max(0, top)
+        } else if (bottom > viewBottom) {
+            var maxY = Math.max(0, timerScroll.contentHeight - timerScroll.height)
+            timerScroll.contentY = Math.min(maxY, bottom - timerScroll.height)
+        }
+    }
+
     // Main layout
     ColumnLayout {
         id: contentColumn
@@ -1337,10 +1475,29 @@ Item {
         }
 
         // Timer View (when settings are closed)
-        ColumnLayout {
-            id: timerSection
+        Flickable {
+            id: timerScroll
+            objectName: "timerScroll"
             visible: !root.settingsOpen
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            implicitHeight: timerSection.implicitHeight
+            contentWidth: width
+            contentHeight: timerSection.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            onHeightChanged: {
+                var w = root.Window ? root.Window.window : null
+                if (w && w.activeFocusItem) Qt.callLater(function() {
+                    if (w && w.activeFocusItem) root.ensureTimerItemVisible(w.activeFocusItem)
+                })
+            }
+
+        ColumnLayout {
+            id: timerSection
+            width: timerScroll.width
             spacing: 10
 
             // Phase label
@@ -1464,14 +1621,20 @@ Item {
             // The chosen week-first layout uses actual saved time and exact
             // counts. The component owns selection and local-day refresh.
             WeeklyHistory {
+                id: weeklyHistory
                 Layout.fillWidth: true
                 logEntries: root.logEntries
+                logRecords: root.logRecords
                 minLoggedMinutes: root.settings.minLoggedMinutes
                 timerState: root.timerState
                 foregroundColor: Commons.Color.foreground
                 mutedColor: Commons.Color.muted
                 accentColor: Commons.Color.accent
+                errorColor: Commons.Color.urgent
+                onEditRequested: (target, minutes, done) => root.editLoggedSession(target, minutes, done)
+                onEnsureVisibleRequested: item => root.ensureTimerItemVisible(item)
             }
+        }
         }
 
         // Settings Disclosure View (when settings are open)

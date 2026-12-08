@@ -469,17 +469,21 @@ function shouldDeliverNow(dueSince, now, atBreakpoint) {
   return !!atBreakpoint || now - dueSince >= MAX_DEFER_SECONDS;
 }
 
-function dayTotals(entries, now) {
+function dayTotals(entries, now, minLoggedMinutes) {
   const dayOf = epoch => {
     const d = new Date(epoch * 1000);
     return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
   };
+  const minMinutes = typeof minLoggedMinutes === "number" && isFinite(minLoggedMinutes) && minLoggedMinutes >= 0
+    ? minLoggedMinutes : 0;
   const today = dayOf(now);
   const perDay = {};
   let minutes = 0;
   let sessions = 0;
   (entries || []).forEach(e => {
     if (!e || typeof e.t !== "number" || typeof e.minutes !== "number") return;
+    if (!isFinite(e.t) || e.t < 0 || !isFinite(e.minutes) || e.minutes < 0) return;
+    if (e.minutes < minMinutes) return;
     if (now - e.t > 7 * 86400 || e.t > now + 60) return;
     const key = dayOf(e.t);
     perDay[key] = (perDay[key] || 0) + e.minutes;
@@ -636,6 +640,143 @@ function weeklySummary(logEntries, minLoggedMinutes, now) {
     totalSessions: totalSessions, totalMinutes: totalMinutes, maxCount: maxCount };
 }
 
+function splitLogLines(rawText) {
+  if (typeof rawText !== "string" || rawText.length === 0) return [];
+  return rawText.endsWith("\n") ? rawText.slice(0, -1).split("\n") : rawText.split("\n");
+}
+
+function parseLogRecords(rawText) {
+  const lines = splitLogLines(rawText);
+  const entries = [];
+  const records = [];
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      entries.push(parsed);
+      records.push({ lineIndex: i, rawLine: rawLine, entry: parsed });
+    } catch (err) {}
+  }
+  return { lines: lines, entries: entries, records: records };
+}
+
+function parseDurationInput(value) {
+  if (typeof value === "number") {
+    if (Number.isSafeInteger(value) && value >= 0) {
+      return { ok: true, minutes: value };
+    }
+    return { ok: false, error: "invalid", message: "Enter whole minutes (0 or more)." };
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isSafeInteger(n) && n >= 0) {
+        return { ok: true, minutes: n };
+      }
+    }
+  }
+  return { ok: false, error: "invalid", message: "Enter whole minutes (0 or more)." };
+}
+
+function appendLogLine(rawText, entry) {
+  if (!entry || typeof entry !== "object") {
+    return { ok: false, error: "invalid", message: "Invalid session entry." };
+  }
+  const lines = splitLogLines(rawText);
+  const rawLine = JSON.stringify(entry);
+  const lineIndex = lines.length;
+  lines.push(rawLine);
+  return {
+    ok: true,
+    text: lines.join("\n") + "\n",
+    entry: entry,
+    lineIndex: lineIndex,
+    rawLine: rawLine
+  };
+}
+
+function editLogEntryMinutes(rawText, target, newMinutes) {
+  const parsedMin = parseDurationInput(newMinutes);
+  if (!parsedMin.ok) return parsedMin;
+  if (!target || !Number.isSafeInteger(target.lineIndex) || typeof target.rawLine !== "string") {
+    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+  }
+  const lines = splitLogLines(rawText);
+  if (target.lineIndex < 0 || target.lineIndex >= lines.length || lines[target.lineIndex] !== target.rawLine) {
+    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+  }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(lines[target.lineIndex].trim());
+  } catch (err) {
+    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+  }
+  const updated = Object.assign({}, parsed, { minutes: parsedMin.minutes });
+  const updatedLine = JSON.stringify(updated);
+  lines[target.lineIndex] = updatedLine;
+  return {
+    ok: true,
+    text: lines.join("\n") + "\n",
+    entry: updated,
+    lineIndex: target.lineIndex,
+    rawLine: updatedLine
+  };
+}
+
+function formatLocalTime(epochSeconds) {
+  const d = new Date(epochSeconds * 1000);
+  const pad = n => (n < 10 ? "0" : "") + n;
+  return pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+
+function weeklyDaySessions(logSource, minLoggedMinutes, now) {
+  const epoch = typeof now === "number" ? now : Date.now() / 1000;
+  const today = new Date(epoch > 1e11 ? epoch : epoch * 1000);
+  const weekStart = getWeekStartAnchor(today);
+  const monday = new Date(weekStart * 1000);
+  const todayIndex = (today.getDay() + 6) % 7;
+  const anchorDay = localCivilDay(monday);
+  const minMinutes = typeof minLoggedMinutes === "number" && isFinite(minLoggedMinutes) && minLoggedMinutes >= 0
+    ? minLoggedMinutes : 0;
+  const byDay = [[], [], [], [], [], [], []];
+  const list = Array.isArray(logSource) ? logSource : [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item || typeof item !== "object") continue;
+    const isRecord = typeof item.lineIndex === "number" && typeof item.rawLine === "string" && item.entry && typeof item.entry === "object";
+    const entry = isRecord ? item.entry : item;
+    const lineIndex = isRecord ? item.lineIndex : i;
+    const rawLine = isRecord ? item.rawLine : JSON.stringify(entry);
+    if (!entry || typeof entry.t !== "number" || typeof entry.minutes !== "number") continue;
+    if (!isFinite(entry.t) || entry.t < 0 || !isFinite(entry.minutes) || entry.minutes < 0) continue;
+    if (entry.t < weekStart) continue;
+    const date = new Date(entry.t * 1000);
+    const day = localCivilDay(date);
+    const index = (day - anchorDay) / 86400000;
+    if (index >= 0 && index <= todayIndex) {
+      byDay[index].push({
+        lineIndex: lineIndex,
+        rawLine: rawLine,
+        t: entry.t,
+        minutes: entry.minutes,
+        partial: entry.partial === true,
+        belowMin: entry.minutes < minMinutes,
+        timeLabel: formatLocalTime(entry.t)
+      });
+    }
+  }
+  for (let d = 0; d < 7; d++) {
+    byDay[d].sort((a, b) => (b.t - a.t) || (b.lineIndex - a.lineIndex));
+  }
+  return byDay;
+}
+
 function shouldNudge(arg1, arg2, arg3, arg4, arg5, arg6) {
   let now;
   let lastFocusAt;
@@ -727,6 +868,13 @@ if (typeof module !== "undefined" && module.exports) {
     getWeekStartAnchor,
     bucketHeatmap,
     weeklySummary,
+    splitLogLines,
+    parseLogRecords,
+    parseDurationInput,
+    appendLogLine,
+    editLogEntryMinutes,
+    formatLocalTime,
+    weeklyDaySessions,
     shouldNudge
   };
 }

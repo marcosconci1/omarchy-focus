@@ -40,27 +40,33 @@ test('Finish can count only up to when you left', () => {
 function harness(state, settings, now) {
   const out = [];
   const clock = { now };
+  let diskText = '';
   const root = {
     timerState: Object.assign({}, Model.DEFAULT_STATE, state),
     settings: Model.normalizeSettings(settings),
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
-    logEntries: [], stateLoaded: true, bootSeeded: true, lastCommandId: '',
+    logEntries: [], logRecords: [], stateLoaded: true, bootSeeded: true, lastCommandId: '',
     commandScriptPath: '/plugin/bin/focus-command.sh', chimeFilePath: '/plugin/cue.wav',
-    remainingSeconds: 0, overtimeStage: 0, pendingSavedSession: null, heatmapCounts: [], logText: '',
+    remainingSeconds: 0, overtimeStage: 0, pendingSavedSession: null, heatmapCounts: [], logText: '', logTxReadResult: null, logTxWriteResult: null,
     atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, awayAfterSeconds: 300,
     pauseSpotify() { out.push('pause'); },
     celebrationRequested() {}
   };
+  const logTxFile = {
+    reload() {},
+    text() { root.logTxReadResult = { ok: true, text: diskText, error: null }; return diskText; },
+    setText(text) { diskText = text; root.logTxWriteResult = { ok: true, error: null }; }
+  };
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: loadCoordinator(), console: { warn() {}, log() {} },
     Date: { now: () => clock.now * 1000 },
-    persistState() {}, executeEffects() {}, logFile: { setText() {} },
+    persistState() {}, executeEffects() {}, logFile: { setText() {} }, logTxFile,
     confettiOverlay: { trigger() {} },
     runShellCommand(command) { out.push(command); }
   });
   context.toastProc = { command: [], get running() { return false }, set running(v) { if (v) context.runShellCommand(this.command[2]); } };
   for (const fn of ['shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification',
-    'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'recordLoggedSession', 'transitionToState', 'updateClock',
+    'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'isFileNotFoundError', 'publishLogText', 'runLogTransaction', 'recordLoggedSession', 'transitionToState', 'updateClock',
     'handleCommand', 'applyCommandText', 'handleAwayChange']) {
     vm.runInContext(qmlFunction(fn), context);
   }

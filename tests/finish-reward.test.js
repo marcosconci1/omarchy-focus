@@ -47,28 +47,34 @@ test('the saved notification celebrates with today\'s progress and varied milest
 
 function harness(state, settings, now, log) {
   const out = [];
+  let diskText = (log || []).map(e => JSON.stringify(e)).join('\n') + ((log && log.length) ? '\n' : '');
   const root = {
     timerState: Object.assign({}, Model.DEFAULT_STATE, state),
     settings: Model.normalizeSettings(settings),
     effectsState: Effects.DEFAULT_EFFECTS_STATE,
-    logEntries: (log || []).slice(), stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true, lastCommandId: '',
+    logEntries: (log || []).slice(), logRecords: [], stateLoaded: true, atBreakpoint: true, away: false, nudgeDueSince: 0, overtimeDueSince: 0, bootSeeded: true, lastCommandId: '',
     commandScriptPath: '/plugin/bin/focus-command.sh', chimeFilePath: '/plugin/cue.wav',
     completionChimeFilePath: '/plugin/arcade-clear.wav', expiryChimeFilePath: '/plugin/quiet-breath.wav',
-    remainingSeconds: 0, pendingSavedSession: null, heatmapCounts: [], logText: '',
+    remainingSeconds: 0, pendingSavedSession: null, heatmapCounts: [], logText: diskText, logTxReadResult: null, logTxWriteResult: null,
     pauseSpotify() { out.push('spotify-pause'); },
     celebrationRequested() { out.push('confetti'); }
+  };
+  const logTxFile = {
+    reload() {},
+    text() { root.logTxReadResult = { ok: true, text: diskText, error: null }; return diskText; },
+    setText(text) { diskText = text; root.logTxWriteResult = { ok: true, error: null }; }
   };
   const context = vm.createContext({
     root, Model, Effects, Copy, Coordinator: loadCoordinator(), console: { warn() {}, log() {} },
     Date: Object.assign(function () {}, { now: () => now * 1000 }),
     persistState() {}, setSystemDnd() {}, pauseSpotify() { out.push('spotify-pause'); }, resumeSpotify() { out.push('spotify-play'); },
-    logFile: { setText() {} },
+    logFile: { setText() {} }, logTxFile,
     confettiOverlay: { trigger() { out.push('confetti'); } },
     runShellCommand(command) { out.push(command); }
   });
   context.toastProc = { command: [], get running() { return false }, set running(v) { if (v) context.runShellCommand(this.command[2]); } };
   for (const fn of ['executeEffects', 'shellQuote', 'notificationActionArgs', 'sendNotification', 'sendNotificationSpec', 'sendOvertimeCard', 'recordReminderToastId', 'phaseEndNotification',
-    'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'recordLoggedSession', 'transitionToState', 'updateClock',
+    'chimePlaybackCommand', 'playChime', 'playChimeTimes', 'isFileNotFoundError', 'publishLogText', 'runLogTransaction', 'recordLoggedSession', 'transitionToState', 'updateClock',
     'handleCommand', 'applyCommandText', 'startOrPause']) {
     vm.runInContext(qmlFunction(fn), context);
   }

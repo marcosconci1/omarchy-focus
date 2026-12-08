@@ -12,18 +12,35 @@ FocusScope {
     implicitHeight: layout.implicitHeight
 
     property var logEntries: []
+    property var logRecords: []
     property real minLoggedMinutes: 5
     property var timerState: ({ phase: "idle", pausedAt: null })
     property color foregroundColor: "#dedede"
     property color mutedColor: "#888888"
     property color accentColor: "#aaaaaa"
+    property color errorColor: "#e06c75"
     property bool clockEnabled: true
     property real calendarNow: Date.now() / 1000
     readonly property var summary: Model.weeklySummary(root.logEntries, root.minLoggedMinutes, root.calendarNow)
+    readonly property var daySessionsMap: Model.weeklyDaySessions(
+        root.logRecords && root.logRecords.length > 0 ? root.logRecords : root.logEntries,
+        root.minLoggedMinutes,
+        root.calendarNow
+    )
     readonly property real weekStart: root.summary.weekStart
     property int selectedDay: root.summary.todayIndex
     readonly property var selected: root.summary.days[Math.max(0, Math.min(6, root.selectedDay))]
+    readonly property var selectedSessions: root.daySessionsMap[Math.max(0, Math.min(6, root.selectedDay))] || []
     readonly property var months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    property bool sessionsExpanded: false
+    property int editingLineIndex: -1
+    property string editingRawLine: ""
+    property string editDraft: ""
+    property string editError: ""
+    property var editSessionsSnapshot: null
+    signal editRequested(var target, var minutes, var done)
+    signal ensureVisibleRequested(var item)
 
     // Recompute only at a civil-date boundary, on a log change, or on a
     // threshold edit. A timer spanning midnight needs no restart or file write.
@@ -41,6 +58,7 @@ FocusScope {
     }
     onWeekStartChanged: {
         var ownedFocus = root.activeFocus
+        root.discardEdit(false)
         root.selectedDay = root.summary.todayIndex
         // Delegates may become disabled during Sunday-to-Monday rollover.
         // Keep keyboard ownership inside the chart, never steal it from a
@@ -50,10 +68,161 @@ FocusScope {
         })
     }
 
+    onSelectedDayChanged: root.discardEdit(false)
+
     function selectDay(index) {
         root.selectedDay = Math.max(0, Math.min(root.summary.todayIndex, index))
         var item = dayRepeater.itemAt(root.selectedDay)
         if (item) item.forceActiveFocus()
+    }
+
+    function toggleSessions() {
+        if (root.selectedSessions.length === 0) {
+            root.sessionsExpanded = false
+            root.discardEdit(false)
+            return
+        }
+        root.sessionsExpanded = !root.sessionsExpanded
+        if (!root.sessionsExpanded) root.discardEdit(false)
+        else Qt.callLater(function() { root.ensureVisibleRequested(sessionsList) })
+    }
+
+    component ActionButton: FocusScope {
+        id: btn
+        property string text: ""
+        property bool emphasized: false
+        property bool mutedText: false
+        property bool escapeCancels: false
+        property string accessibleName: text
+        signal activated()
+        signal cancelled()
+        implicitWidth: btnLabel.implicitWidth + (emphasized ? 12 : 10)
+        implicitHeight: 22
+        Accessible.role: Accessible.Button
+        Accessible.name: accessibleName
+        Accessible.onPressAction: btn.activated()
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                btn.activated()
+                event.accepted = true
+            } else if (btn.escapeCancels && event.key === Qt.Key_Escape) {
+                btn.cancelled()
+                event.accepted = true
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: 4
+            color: btn.emphasized
+                ? root.accentColor
+                : (btnMouse.containsMouse || btn.activeFocus
+                    ? Qt.rgba(root.mutedColor.r, root.mutedColor.g, root.mutedColor.b, 0.24)
+                    : "transparent")
+            opacity: btn.emphasized ? (btnMouse.containsMouse || btn.activeFocus ? 1.0 : 0.88) : 1.0
+            border.width: !btn.emphasized && btn.activeFocus ? 1 : 0
+            border.color: root.accentColor
+        }
+        Text {
+            id: btnLabel
+            anchors.centerIn: parent
+            text: btn.text
+            color: btn.emphasized ? "#111111" : (btn.mutedText ? root.mutedColor : root.foregroundColor)
+            font.pixelSize: 10
+            font.bold: btn.emphasized || !btn.mutedText
+        }
+        MouseArea {
+            id: btnMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: btn.activated()
+        }
+    }
+
+    function ensureRowVisible(rowItem) {
+        if (!rowItem || !sessionsList.visible || sessionsList.height <= 0) return
+        var top = rowItem.y
+        var bottom = rowItem.y + rowItem.height
+        var viewTop = sessionsList.contentY
+        var viewBottom = viewTop + sessionsList.height
+        if (top < viewTop) {
+            sessionsList.contentY = Math.max(0, top)
+        } else if (bottom > viewBottom) {
+            var maxY = Math.max(0, sessionsList.contentHeight - sessionsList.height)
+            sessionsList.contentY = Math.min(maxY, bottom - sessionsList.height)
+        }
+        root.ensureVisibleRequested(rowItem)
+    }
+
+    function focusMinutesInput() {
+        for (var i = 0; i < sessionRepeater.count; i++) {
+            var row = sessionRepeater.itemAt(i)
+            if (row && row.sessionLineIndex === root.editingLineIndex && row.minutesInputItem) {
+                root.ensureRowVisible(row)
+                row.minutesInputItem.text = root.editDraft
+                row.minutesInputItem.forceActiveFocus()
+                row.minutesInputItem.selectAll()
+                return
+            }
+        }
+    }
+
+    function focusRowEditButton(lineIndex) {
+        for (var i = 0; i < sessionRepeater.count; i++) {
+            var row = sessionRepeater.itemAt(i)
+            if (row && row.sessionLineIndex === lineIndex && row.editButtonItem) {
+                root.ensureRowVisible(row)
+                row.editButtonItem.forceActiveFocus()
+                return
+            }
+        }
+    }
+
+    function beginEdit(session) {
+        if (!session) return
+        root.sessionsExpanded = true
+        root.editSessionsSnapshot = root.selectedSessions.slice()
+        root.editingLineIndex = session.lineIndex
+        root.editingRawLine = session.rawLine
+        root.editDraft = String(session.minutes)
+        root.editError = ""
+        Qt.callLater(function() { root.focusMinutesInput() })
+    }
+
+    function discardEdit(restoreFocus) {
+        var prevLine = root.editingLineIndex
+        root.editingLineIndex = -1
+        root.editingRawLine = ""
+        root.editDraft = ""
+        root.editError = ""
+        root.editSessionsSnapshot = null
+        if (restoreFocus && prevLine >= 0) {
+            Qt.callLater(function() { root.focusRowEditButton(prevLine) })
+        }
+    }
+
+    function submitEdit() {
+        if (root.editingLineIndex < 0) return
+        var parsed = Model.parseDurationInput(root.editDraft)
+        if (!parsed.ok) {
+            root.editError = parsed.message
+            return
+        }
+        root.editError = ""
+        var target = { lineIndex: root.editingLineIndex, rawLine: root.editingRawLine }
+        root.editRequested(target, parsed.minutes, function(outcome) {
+            if (outcome && outcome.ok) {
+                var lineIdx = typeof outcome.lineIndex === "number" ? outcome.lineIndex : target.lineIndex
+                root.editingLineIndex = -1
+                root.editingRawLine = ""
+                root.editDraft = ""
+                root.editError = ""
+                root.editSessionsSnapshot = null
+                Qt.callLater(function() { root.focusRowEditButton(lineIdx) })
+            } else {
+                root.editError = (outcome && outcome.message) ? outcome.message : "Could not save changes."
+            }
+        })
     }
 
     function dateLabel(day) {
@@ -69,7 +238,7 @@ FocusScope {
 
     ColumnLayout {
         id: layout
-        width: parent.width
+        anchors.fill: parent
         spacing: 14
 
         RowLayout {
@@ -252,14 +421,223 @@ FocusScope {
                 font.bold: true
                 wrapMode: Text.Wrap
             }
-            Text {
+            RowLayout {
                 width: parent.width
-                text: root.selectedDay === root.summary.todayIndex && root.timerState && (root.timerState.phase === "focus" || root.timerState.phase === "overtime")
-                    ? "Focus in progress · counted when saved"
-                    : root.selected.count > 0 ? "Saved focus time · select another day" : "No saved focus sessions on this day"
-                color: root.mutedColor
-                font.pixelSize: 10
-                wrapMode: Text.Wrap
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: root.selectedDay === root.summary.todayIndex && root.timerState && (root.timerState.phase === "focus" || root.timerState.phase === "overtime")
+                        ? "Focus in progress · counted when saved"
+                        : root.selected.count > 0 ? "Saved focus time · select another day" : "No saved focus sessions on this day"
+                    color: root.mutedColor
+                    font.pixelSize: 10
+                    wrapMode: Text.Wrap
+                }
+                ActionButton {
+                    id: sessionsToggle
+                    objectName: "sessionsToggle"
+                    visible: root.selectedSessions.length > 0
+                    enabled: visible
+                    activeFocusOnTab: visible
+                    implicitHeight: 20
+                    text: (root.sessionsExpanded ? "▾ " : "▸ ") + "Sessions (" + root.selectedSessions.length + ")"
+                    accessibleName: (root.sessionsExpanded ? "Hide " : "Show ") + "Sessions (" + root.selectedSessions.length + ")"
+                    onActiveFocusChanged: if (activeFocus) root.ensureVisibleRequested(sessionsToggle)
+                    onActivated: {
+                        sessionsToggle.forceActiveFocus()
+                        root.toggleSessions()
+                    }
+                }
+            }
+        }
+
+        Flickable {
+            id: sessionsList
+            objectName: "sessionsList"
+            visible: root.sessionsExpanded && root.selectedSessions.length > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? Math.min(180, sessionsColumn.implicitHeight) : 0
+            Layout.maximumHeight: visible ? Math.min(180, sessionsColumn.implicitHeight) : 0
+            contentWidth: width
+            contentHeight: sessionsColumn.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            Column {
+                id: sessionsColumn
+                width: sessionsList.width
+                spacing: 4
+
+                Repeater {
+                    id: sessionRepeater
+                    model: root.editingLineIndex >= 0 && root.editSessionsSnapshot
+                        ? root.editSessionsSnapshot
+                        : root.selectedSessions
+                    delegate: Item {
+                        id: sessionRow
+                        objectName: "sessionRow" + index
+                        required property int index
+                        required property var modelData
+                        readonly property int sessionLineIndex: modelData.lineIndex
+                        readonly property bool editing: root.editingLineIndex === modelData.lineIndex
+                        property alias editButtonItem: editBtn
+                        property alias minutesInputItem: minutesInput
+                        width: sessionsColumn.width
+                        implicitHeight: rowCol.implicitHeight + 8
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 4
+                            color: Qt.rgba(root.mutedColor.r, root.mutedColor.g, root.mutedColor.b, sessionRow.editing ? 0.16 : 0.08)
+                        }
+
+                        Column {
+                            id: rowCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 4
+
+                            RowLayout {
+                                width: parent.width
+                                spacing: 6
+
+                                Text {
+                                    objectName: "sessionTime" + sessionRow.index
+                                    text: sessionRow.modelData.timeLabel
+                                    color: root.mutedColor
+                                    font.pixelSize: 11
+                                    font.family: "DejaVu Sans Mono"
+                                }
+
+                                // View mode
+                                Text {
+                                    objectName: "sessionDuration" + sessionRow.index
+                                    visible: !sessionRow.editing
+                                    text: Copy.formatDuration(sessionRow.modelData.minutes)
+                                    color: sessionRow.modelData.belowMin ? root.mutedColor : root.foregroundColor
+                                    font.pixelSize: 11
+                                    font.bold: !sessionRow.modelData.belowMin
+                                }
+
+                                Text {
+                                    objectName: "sessionBelowMin" + sessionRow.index
+                                    visible: !sessionRow.editing && sessionRow.modelData.belowMin
+                                    Layout.fillWidth: true
+                                    text: "Excluded (< " + root.minLoggedMinutes + "m min)"
+                                    color: root.mutedColor
+                                    font.pixelSize: 10
+                                    elide: Text.ElideRight
+                                }
+
+                                Item {
+                                    visible: !sessionRow.editing && !sessionRow.modelData.belowMin
+                                    Layout.fillWidth: true
+                                }
+
+                                ActionButton {
+                                    id: editBtn
+                                    objectName: "sessionEditButton" + sessionRow.index
+                                    visible: !sessionRow.editing
+                                    enabled: visible
+                                    activeFocusOnTab: visible
+                                    text: "Edit"
+                                    accessibleName: "Edit session at " + sessionRow.modelData.timeLabel
+                                    onActiveFocusChanged: if (activeFocus) root.ensureRowVisible(sessionRow)
+                                    onActivated: root.beginEdit(sessionRow.modelData)
+                                }
+
+                                // Edit mode
+                                TextField {
+                                    id: minutesInput
+                                    objectName: "sessionMinutesInput"
+                                    visible: sessionRow.editing
+                                    enabled: visible
+                                    activeFocusOnTab: visible
+                                    Layout.preferredWidth: 58
+                                    implicitHeight: 24
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                    horizontalAlignment: TextInput.AlignHCenter
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    color: root.foregroundColor
+                                    selectionColor: root.accentColor
+                                    selectedTextColor: "#111111"
+                                    background: Rectangle {
+                                        color: "transparent"
+                                        border.color: root.accentColor
+                                        border.width: 1
+                                        radius: 4
+                                    }
+                                    onActiveFocusChanged: if (activeFocus) root.ensureRowVisible(sessionRow)
+                                    onTextEdited: root.editDraft = text
+                                    Keys.onPressed: event => {
+                                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                            root.submitEdit()
+                                            event.accepted = true
+                                        } else if (event.key === Qt.Key_Escape) {
+                                            root.discardEdit(true)
+                                            event.accepted = true
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: sessionRow.editing
+                                    text: "min"
+                                    color: root.mutedColor
+                                    font.pixelSize: 10
+                                }
+
+                                Item {
+                                    visible: sessionRow.editing
+                                    Layout.fillWidth: true
+                                }
+
+                                ActionButton {
+                                    id: saveBtn
+                                    objectName: "sessionSaveButton"
+                                    visible: sessionRow.editing
+                                    enabled: visible
+                                    activeFocusOnTab: visible
+                                    text: "Save"
+                                    emphasized: true
+                                    escapeCancels: true
+                                    onActiveFocusChanged: if (activeFocus) root.ensureRowVisible(sessionRow)
+                                    onActivated: root.submitEdit()
+                                    onCancelled: root.discardEdit(true)
+                                }
+
+                                ActionButton {
+                                    id: cancelBtn
+                                    objectName: "sessionCancelButton"
+                                    visible: sessionRow.editing
+                                    enabled: visible
+                                    activeFocusOnTab: visible
+                                    text: "Cancel"
+                                    mutedText: true
+                                    escapeCancels: true
+                                    onActiveFocusChanged: if (activeFocus) root.ensureRowVisible(sessionRow)
+                                    onActivated: root.discardEdit(true)
+                                    onCancelled: root.discardEdit(true)
+                                }
+                            }
+
+                            Text {
+                                objectName: "sessionEditError"
+                                visible: sessionRow.editing && root.editError !== ""
+                                width: parent.width
+                                text: root.editError
+                                color: root.errorColor
+                                font.pixelSize: 10
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+                }
             }
         }
     }

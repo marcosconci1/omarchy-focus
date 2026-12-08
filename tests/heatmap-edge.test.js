@@ -102,12 +102,20 @@ test('partial, completed and overtime each count once; a too-short focus and bre
 for (const count of [7, 8, 12, 20, 100]) {
   test(`${count} real finishes persist through Panel.recordLoggedSession and reach the same daily bucket`, () => {
     const settings = Model.normalizeSettings({ focusMinutes: 5, minLoggedMinutes: 5 });
-    const root = { settings, logEntries: [], pendingSavedSession: null, logText: '', heatmapCounts: [] };
+    const root = { settings, logEntries: [], logRecords: [], pendingSavedSession: null, logText: '', heatmapCounts: [], logTxReadResult: null, logTxWriteResult: null };
     const writes = [];
+    let diskText = '';
+    const logTxFile = {
+      reload() {},
+      text() { root.logTxReadResult = { ok: true, text: diskText, error: null }; return diskText; },
+      setText(text) { diskText = text; writes.push(text); root.logTxWriteResult = { ok: true, error: null }; }
+    };
     // Fix only the implicit week clock; all bucketing and persistence logic is real.
     const clockModel = { ...Model, bucketHeatmap: (entries, min) => Model.bucketHeatmap(entries, min, anchor) };
-    const context = vm.createContext({ root, Model: clockModel, logFile: { setText: text => writes.push(text) } });
-    vm.runInContext(panelFunction('recordLoggedSession'), context);
+    const context = vm.createContext({ root, Model: clockModel, console: { warn() {}, log() {} }, logTxFile });
+    for (const fn of ['isFileNotFoundError', 'publishLogText', 'runLogTransaction', 'recordLoggedSession']) {
+      vm.runInContext(panelFunction(fn), context);
+    }
     let state = Model.DEFAULT_STATE;
     for (let i = 0; i < count; i++) {
       const start = at(9, 1) + i * 6 * 60;
