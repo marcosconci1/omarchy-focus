@@ -38,6 +38,11 @@ FocusScope {
     property string editingRawLine: ""
     property string editDraft: ""
     property string editError: ""
+    onEditErrorChanged: {
+        if (root.editingLineIndex >= 0 && root.editError !== "") {
+            Qt.callLater(root.ensureActiveRowVisible)
+        }
+    }
     property var editSessionsSnapshot: null
     signal editRequested(var target, var minutes, var done)
     signal ensureVisibleRequested(var item)
@@ -141,6 +146,8 @@ FocusScope {
 
     function ensureRowVisible(rowItem) {
         if (!rowItem || !sessionsList.visible || sessionsList.height <= 0) return
+        if (typeof rowItem.forceRowLayout === "function") rowItem.forceRowLayout()
+        if (typeof sessionsColumn.forceLayout === "function") sessionsColumn.forceLayout()
         var top = rowItem.y
         var bottom = rowItem.y + rowItem.height
         var viewTop = sessionsList.contentY
@@ -148,31 +155,50 @@ FocusScope {
         if (top < viewTop) {
             sessionsList.contentY = Math.max(0, top)
         } else if (bottom > viewBottom) {
-            var maxY = Math.max(0, sessionsList.contentHeight - sessionsList.height)
+            var maxY = Math.max(0, Math.max(sessionsList.contentHeight, sessionsColumn.implicitHeight) - sessionsList.height)
             sessionsList.contentY = Math.min(maxY, bottom - sessionsList.height)
         }
         root.ensureVisibleRequested(rowItem)
     }
 
+    function ensureActiveRowVisible() {
+        if (root.editingLineIndex < 0) return
+        for (var i = 0; i < sessionRepeater.count; i++) {
+            var row = sessionRepeater.itemAt(i)
+            if (row && row.sessionLineIndex === root.editingLineIndex) {
+                root.ensureRowVisible(row)
+                return
+            }
+        }
+    }
+
     function focusMinutesInput() {
+        if (typeof sessionsColumn.forceLayout === "function") sessionsColumn.forceLayout()
         for (var i = 0; i < sessionRepeater.count; i++) {
             var row = sessionRepeater.itemAt(i)
             if (row && row.sessionLineIndex === root.editingLineIndex && row.minutesInputItem) {
-                root.ensureRowVisible(row)
                 row.minutesInputItem.text = root.editDraft
                 row.minutesInputItem.forceActiveFocus()
                 row.minutesInputItem.selectAll()
+                root.ensureRowVisible(row)
+                Qt.callLater(root.ensureActiveRowVisible)
                 return
             }
         }
     }
 
     function focusRowEditButton(lineIndex) {
+        if (typeof sessionsColumn.forceLayout === "function") sessionsColumn.forceLayout()
         for (var i = 0; i < sessionRepeater.count; i++) {
             var row = sessionRepeater.itemAt(i)
             if (row && row.sessionLineIndex === lineIndex && row.editButtonItem) {
-                root.ensureRowVisible(row)
                 row.editButtonItem.forceActiveFocus()
+                root.ensureRowVisible(row)
+                Qt.callLater(function() {
+                    if (row && row.editButtonItem && row.editButtonItem.activeFocus) {
+                        root.ensureRowVisible(row)
+                    }
+                })
                 return
             }
         }
@@ -428,7 +454,11 @@ FocusScope {
                     Layout.fillWidth: true
                     text: root.selectedDay === root.summary.todayIndex && root.timerState && (root.timerState.phase === "focus" || root.timerState.phase === "overtime")
                         ? "Focus in progress · counted when saved"
-                        : root.selected.count > 0 ? "Saved focus time · select another day" : "No saved focus sessions on this day"
+                        : root.selected.count > 0
+                            ? "Saved focus time · select another day"
+                            : root.selectedSessions.length > 0
+                                ? "No counted sessions · all under " + root.minLoggedMinutes + "m min"
+                                : "No saved focus sessions on this day"
                     color: root.mutedColor
                     font.pixelSize: 10
                     wrapMode: Text.Wrap
@@ -483,8 +513,14 @@ FocusScope {
                         readonly property bool editing: root.editingLineIndex === modelData.lineIndex
                         property alias editButtonItem: editBtn
                         property alias minutesInputItem: minutesInput
+                        function forceRowLayout() {
+                            if (typeof rowCol.forceLayout === "function") rowCol.forceLayout()
+                        }
                         width: sessionsColumn.width
                         implicitHeight: rowCol.implicitHeight + 8
+                        onHeightChanged: {
+                            if (sessionRow.editing) Qt.callLater(root.ensureActiveRowVisible)
+                        }
 
                         Rectangle {
                             anchors.fill: parent

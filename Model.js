@@ -702,20 +702,20 @@ function editLogEntryMinutes(rawText, target, newMinutes) {
   const parsedMin = parseDurationInput(newMinutes);
   if (!parsedMin.ok) return parsedMin;
   if (!target || !Number.isSafeInteger(target.lineIndex) || typeof target.rawLine !== "string") {
-    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+    return { ok: false, error: "conflict", message: "This session changed on disk. Cancel and reopen the session." };
   }
   const lines = splitLogLines(rawText);
   if (target.lineIndex < 0 || target.lineIndex >= lines.length || lines[target.lineIndex] !== target.rawLine) {
-    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+    return { ok: false, error: "conflict", message: "This session changed on disk. Cancel and reopen the session." };
   }
   let parsed = null;
   try {
     parsed = JSON.parse(lines[target.lineIndex].trim());
   } catch (err) {
-    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+    return { ok: false, error: "conflict", message: "This session changed on disk. Cancel and reopen the session." };
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { ok: false, error: "conflict", message: "This session changed on disk. Reload and try again." };
+    return { ok: false, error: "conflict", message: "This session changed on disk. Cancel and reopen the session." };
   }
   const updated = Object.assign({}, parsed, { minutes: parsedMin.minutes });
   const updatedLine = JSON.stringify(updated);

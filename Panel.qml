@@ -560,8 +560,11 @@ Item {
     }
 
     function publishLogText(raw) {
-        var parsed = Model.parseLogRecords(raw || "")
-        root.logText = raw || ""
+        var nextRaw = raw || ""
+        if (root.logLoaded && nextRaw === root.logText) return
+        root.logLoaded = true
+        var parsed = Model.parseLogRecords(nextRaw)
+        root.logText = nextRaw
         root.logEntries = parsed.entries
         root.logRecords = parsed.records
         root.heatmapCounts = Model.bucketHeatmap(parsed.entries, root.settings.minLoggedMinutes).counts
@@ -950,6 +953,7 @@ Item {
     // File-backed state. FileView handles reads with change watching so the
     // heatmap and timer state stay current without polling.
     property string logText: ""
+    property bool logLoaded: false
 
 
     FileView {
@@ -1044,7 +1048,7 @@ Item {
                     return {
                         ok: false,
                         error: "conflict",
-                        message: "This session changed on disk. Reload and try again."
+                        message: "This session changed on disk. Cancel and reopen the session."
                     }
                 }
             } else {
@@ -1387,13 +1391,14 @@ Item {
         if (!pos) return
         var top = pos.y
         var bottom = top + item.height
-        if (bottom < 0 || top > timerSection.implicitHeight) return
+        var contentH = Math.max(timerScroll.contentHeight, timerSection.implicitHeight)
+        if (bottom < 0 || top > contentH) return
         var viewTop = timerScroll.contentY
         var viewBottom = viewTop + timerScroll.height
         if (top < viewTop) {
             timerScroll.contentY = Math.max(0, top)
         } else if (bottom > viewBottom) {
-            var maxY = Math.max(0, timerScroll.contentHeight - timerScroll.height)
+            var maxY = Math.max(0, contentH - timerScroll.height)
             timerScroll.contentY = Math.min(maxY, bottom - timerScroll.height)
         }
     }
@@ -1847,7 +1852,7 @@ Item {
                 GroupHeader { text: "History" }
                 SettingRow {
                     label: "Don't count sessions under"
-                    helper: "They won't appear in your history or stats. Sessions you finish early still count."
+                    helper: "Excluded from totals and stats, but saved entries stay editable in Sessions."
                     Stepper {
                         suffix: "min"
                         minimum: 0
